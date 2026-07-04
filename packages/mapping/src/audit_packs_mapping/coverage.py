@@ -42,6 +42,8 @@ def compute_coverage(
                 status = AssessmentStatus.MANUAL
             elif matched:
                 status = AssessmentStatus.FAIL
+            elif not ctrl["check_ids"]:
+                status = AssessmentStatus.NOT_APPLICABLE
             else:
                 status = AssessmentStatus.PASS
 
