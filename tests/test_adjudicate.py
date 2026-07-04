@@ -219,6 +219,28 @@ class TestCaching:
         assert result.model_consensus == pytest.approx(0.9)
 
 
+def test_call_role_anthropic_strips_code_fences(monkeypatch):
+    """Anthropic may return markdown-fenced JSON; _call_role must strip it."""
+    import sys
+
+    mock_anthropic = MagicMock()
+    sys.modules["anthropic"] = mock_anthropic
+
+    from audit_packs_ai.adjudicate import _call_role
+
+    role_cfg = {
+        "provider": "anthropic",
+        "model": "claude-opus-4-5",
+        "api_key_env": "ANTHROPIC_API_KEY",
+    }
+    mock_resp = MagicMock()
+    mock_resp.content = [MagicMock(text='```json\n{"confidence": 0.91}\n```')]
+    mock_anthropic.Anthropic.return_value.messages.create.return_value = mock_resp
+
+    res = _call_role(role_cfg, "system prompt", "user content")
+    assert res == {"confidence": 0.91}
+
+
 def test_call_role_google_handles_markdown_and_sets_mime_type(monkeypatch):
     import sys
 

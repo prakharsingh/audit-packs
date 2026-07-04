@@ -204,9 +204,10 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_content},
                 ],
+                response_format={"type": "json_object"},
                 max_tokens=512,
             )
-            return json.loads(resp.choices[0].message.content)
+            return json.loads(_clean_json_text(resp.choices[0].message.content))
 
         if provider == "anthropic":
             try:
@@ -224,7 +225,7 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_content}],
             )
-            return json.loads(resp.content[0].text)
+            return json.loads(_clean_json_text(resp.content[0].text))
 
         if provider == "google":
             try:
