@@ -308,12 +308,12 @@ class ASTEngine(BaseEngine):
             None, self._run_ast_rules_sync, target, rules_dir
         )
 
-    def _run_ast_rules_sync(self, target_dir: str, rules_dir: str) -> dict:
+    def _run_ast_rules_sync(self, target_dir: str, rules_dir: str | None) -> dict:
         import importlib.util
         import sys
         import ast
 
-        if not os.path.exists(rules_dir):
+        if not rules_dir or not os.path.exists(rules_dir):
             return {"runs": []}
 
         rule_files = glob.glob(os.path.join(rules_dir, "*.py"))

@@ -45,8 +45,60 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
+from audit_packs_action.trust import is_under, repo_config_allowed
+
+import logging
+
+log = logging.getLogger(__name__)
 
 _VALID_SCAN_MODES = ("diff", "full", "both")
+
+
+def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | None:
+    """Resolve the AST rules directory, blocking repo-supplied rules unless opted in.
+
+    Returns an absolute path if the directory exists and is trusted, else None.
+    """
+    if not ast_rules_dir:
+        return None
+    resolved = ast_rules_dir
+    if not os.path.isabs(resolved):
+        resolved = os.path.join(repo_dir, resolved)
+    resolved = os.path.abspath(resolved)
+    if not os.path.exists(resolved):
+        return None
+    if is_under(resolved, repo_dir) and not repo_config_allowed():
+        log.warning(
+            "AST rules dir %s is inside the scanned workspace and is ignored; "
+            "set AUDIT_ALLOW_REPO_CONFIG=true to trust repo-supplied rules.",
+            resolved,
+        )
+        return None
+    return resolved
+
+
+def _resolve_scanners_dir(explicit: str | None, workspace: str) -> str | None:
+    """Resolve the declarative-scanner plugin directory.
+
+    An explicit path outside the workspace is trusted. Auto-discovered dirs inside
+    the workspace and any explicit workspace-relative path require AUDIT_ALLOW_REPO_CONFIG.
+    """
+    if explicit and os.path.exists(explicit):
+        if is_under(explicit, workspace) and not repo_config_allowed():
+            log.warning(
+                "scanners-dir %s is inside the workspace; ignoring "
+                "(set AUDIT_ALLOW_REPO_CONFIG=true to trust it).",
+                explicit,
+            )
+            return None
+        return explicit
+    if not repo_config_allowed():
+        return None
+    for rel in (".audit-packs/scanners", "scanners"):
+        candidate = os.path.join(workspace, rel)
+        if os.path.exists(candidate):
+            return candidate
+    return None
 
 
 class CliSpinner:
@@ -175,8 +227,7 @@ def analyze(
     scanners_dir=None,
 ):
     """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines."""
-    if ast_rules_dir and not os.path.isabs(ast_rules_dir):
-        ast_rules_dir = os.path.join(repo_dir, ast_rules_dir)
+    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
     from audit_packs_evidence.evidence import enrich, evidence_confidence
     from audit_packs_core.dataflow import extract_data_flows, flow_confidence
     from audit_packs_ai.confidence import (
@@ -223,8 +274,12 @@ def analyze(
             )
         else:
             codeql_task = None
-        ast_task = asyncio.create_task(
-            ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
+        ast_task = (
+            asyncio.create_task(
+                ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
+            )
+            if ast_rules_dir
+            else None
         )
         trivy_fs_task = (
             asyncio.create_task(TrivyEngine().run_scan_async(repo_dir, {}))
@@ -256,7 +311,9 @@ def analyze(
                 (p.name, asyncio.create_task(p.run_scan_async(repo_dir, {})))
             )
 
-        tasks = [checkov_task, semgrep_task, ast_task]
+        tasks = [checkov_task, semgrep_task]
+        if ast_task:
+            tasks.append(ast_task)
         if codeql_task:
             tasks.append(codeql_task)
         if trivy_fs_task:
@@ -276,8 +333,10 @@ def analyze(
 
         c_sarif = results[0]
         s_sarif = results[1]
-        a_sarif = results[2]
-        idx = 3
+        idx = 2
+        a_sarif = results[idx] if ast_task else {"runs": []}
+        if ast_task:
+            idx += 1
         q_sarif = results[idx] if codeql_task else {"runs": []}
         if codeql_task:
             idx += 1
@@ -514,8 +573,7 @@ def assess(
     This is the path that feeds the coverage matrix, OSCAL output, and
     aggregate SARIF — it gives posture across all IaC, not just the PR diff.
     """
-    if ast_rules_dir and not os.path.isabs(ast_rules_dir):
-        ast_rules_dir = os.path.join(repo_dir, ast_rules_dir)
+    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
     from audit_packs_ai.confidence import (
         ScoreComponents,
         apply_confidence_gate,
@@ -555,8 +613,12 @@ def assess(
         semgrep_task = asyncio.create_task(
             SemgrepEngine().run_scan_async(repo_dir, {"rules_path": rules_path})
         )
-        ast_task = asyncio.create_task(
-            ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
+        ast_task = (
+            asyncio.create_task(
+                ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
+            )
+            if ast_rules_dir
+            else None
         )
         trivy_fs_task = (
             asyncio.create_task(TrivyEngine().run_scan_async(repo_dir, {}))
@@ -588,7 +650,9 @@ def assess(
                 (p.name, asyncio.create_task(p.run_scan_async(repo_dir, {})))
             )
 
-        tasks = [checkov_task, semgrep_task, ast_task]
+        tasks = [checkov_task, semgrep_task]
+        if ast_task:
+            tasks.append(ast_task)
         if trivy_fs_task:
             tasks.append(trivy_fs_task)
         if trivy_img_task:
@@ -604,8 +668,11 @@ def assess(
 
         results = await asyncio.gather(*tasks)
 
-        c_sarif, s_sarif, a_sarif = results[0], results[1], results[2]
-        idx = 3
+        c_sarif, s_sarif = results[0], results[1]
+        idx = 2
+        a_sarif = results[idx] if ast_task else {"runs": []}
+        if ast_task:
+            idx += 1
         t_fs = results[idx] if trivy_fs_task else {"runs": []}
         if trivy_fs_task:
             idx += 1
@@ -1827,17 +1894,7 @@ def main() -> int:
                 docker_rules = "/app/rules"
                 rules_path = docker_rules if os.path.exists(docker_rules) else ""
 
-    scanners_dir = args.scanners_dir
-    if not scanners_dir or not os.path.exists(scanners_dir):
-        candidate = os.path.join(args.workspace, ".audit-packs/scanners")
-        if os.path.exists(candidate):
-            scanners_dir = candidate
-        else:
-            candidate = os.path.join(args.workspace, "scanners")
-            if os.path.exists(candidate):
-                scanners_dir = candidate
-            else:
-                scanners_dir = None
+    scanners_dir = _resolve_scanners_dir(args.scanners_dir, args.workspace)
 
     if args.validate_policy:
         return validate_policies(packs_dir, rules_path)
@@ -1902,9 +1959,9 @@ def main() -> int:
         return 2
 
     codeql_sarif_dir = args.codeql_sarif
-    ast_rules_dir = os.environ.get("AST_RULES_DIR", "ast-rules")
-    if not os.path.isabs(ast_rules_dir):
-        ast_rules_dir = os.path.join(workspace, ast_rules_dir)
+    ast_rules_dir = _resolve_ast_rules_dir(
+        os.environ.get("AST_RULES_DIR", "ast-rules"), workspace
+    )
 
     trivy_enabled = args.trivy
     trivy_image = args.trivy_image
