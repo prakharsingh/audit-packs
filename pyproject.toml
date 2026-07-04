@@ -32,11 +32,16 @@ exclude = ["real_world_fixtures"]
 
 [tool.semantic_release]
 version_variables = ["packages/action/src/audit_packs_action/__init__.py:__version__"]
-version_toml = ["packages/action/pyproject.toml:project.version"]
+version_toml = [
+    "packages/action/pyproject.toml:project.version",
+    "packages/core/pyproject.toml:project.version",
+    "packages/mapping/pyproject.toml:project.version",
+    "packages/evidence/pyproject.toml:project.version",
+    "packages/ai/pyproject.toml:project.version",
+]
 commit_parser = "conventional"
 allow_zero_version = true
-build_command = "pip install build && cd packages/action && python -m build . --outdir ../../dist"
-upload_to_pypi = false
+build_command = "pip install build && uv build --all-packages --outdir dist"
 
 [tool.semantic_release.changelog]
 exclude_commit_patterns = []

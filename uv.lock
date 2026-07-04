@@ -100,7 +100,7 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "audit-packs-ai"
-version = "0.1.1"
+version = "0.5.6"
 source = { editable = "packages/ai" }
 dependencies = [
     { name = "audit-packs-core" },
@@ -130,7 +130,7 @@ provides-extras = ["ai"]
 
 [[package]]
 name = "audit-packs-core"
-version = "0.1.1"
+version = "0.5.6"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "pyyaml" },
@@ -141,22 +141,24 @@ requires-dist = [{ name = "pyyaml", specifier = ">=6.0" }]
 
 [[package]]
 name = "audit-packs-evidence"
-version = "0.1.1"
+version = "0.5.6"
 source = { editable = "packages/evidence" }
 dependencies = [
     { name = "audit-packs-core" },
+    { name = "pyyaml" },
     { name = "requests" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "audit-packs-core", editable = "packages/core" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "requests", specifier = ">=2.31" },
 ]
 
 [[package]]
 name = "audit-packs-mapping"
-version = "0.1.1"
+version = "0.5.6"
 source = { editable = "packages/mapping" }
 dependencies = [
     { name = "audit-packs-core" },

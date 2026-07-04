@@ -23,10 +23,10 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
 ]
 dependencies = [
-    "audit-packs-core>=0.1.1",
-    "audit-packs-mapping>=0.1.1",
-    "audit-packs-evidence>=0.1.1",
-    "audit-packs-ai>=0.1.1",
+    "audit-packs-core>=0.5.6",
+    "audit-packs-mapping>=0.5.6",
+    "audit-packs-evidence>=0.5.6",
+    "audit-packs-ai>=0.5.6",
     "PyYAML>=6.0",
     "requests>=2.31",
 ]
