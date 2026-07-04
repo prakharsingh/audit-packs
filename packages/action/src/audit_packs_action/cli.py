@@ -1746,6 +1746,16 @@ def handle_pack_subcommand(args_list: list[str]) -> int:
     return 0
 
 
+def _write_github_output(pairs: dict) -> None:
+    """Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a") as fh:
+        for k, v in pairs.items():
+            fh.write(f"{k}={v}\n")
+
+
 def main() -> int:
     import sys
 
@@ -2161,6 +2171,15 @@ def main() -> int:
             with open(sarif_path, "w") as fh:
                 _json.dump(build_sarif(all_cfs), fh, indent=2)
             print(f"::notice::Aggregate SARIF written to {sarif_path}")
+
+        _write_github_output(
+            {
+                "oscal-path": "oscal.json",
+                "coverage-md-path": "coverage.md",
+                "coverage-html-path": "coverage.html",
+                "sarif-path": "audit-packs.sarif",
+            }
+        )
 
         if scan_mode == "full":
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]

@@ -110,19 +110,15 @@ inputs:
 outputs:
   oscal-path:
     description: "Workspace-relative path to the OSCAL JSON output file."
-    value: "oscal.json"
 
   coverage-md-path:
     description: "Workspace-relative path to the Markdown coverage matrix."
-    value: "coverage.md"
 
   coverage-html-path:
     description: "Workspace-relative path to the HTML coverage matrix."
-    value: "coverage.html"
 
   sarif-path:
     description: "Workspace-relative path to the aggregate SARIF file."
-    value: "audit-packs.sarif"
 
 runs:
   using: "docker"
