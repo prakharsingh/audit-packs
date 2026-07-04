@@ -257,8 +257,20 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _cache_key(cf: ControlFinding) -> str:
-    raw = f"{cf.finding.check_id}|{cf.framework}|{cf.finding.file}|{cf.control_id}"
+def _cache_key(cf: ControlFinding, model_config: dict | None = None) -> str:
+    ev_digest = hashlib.sha256((cf.finding.evidence or "").encode()).hexdigest()[:16]
+    # Include a model fingerprint so a config change invalidates stale cache entries
+    model_fp = ""
+    if model_config:
+        fp_parts = "|".join(
+            f"{role}:{cfg.get('provider','')}:{cfg.get('model','')}"
+            for role, cfg in sorted(model_config.items())
+        )
+        model_fp = hashlib.sha256(fp_parts.encode()).hexdigest()[:16]
+    raw = (
+        f"{cf.finding.check_id}|{cf.framework}|{cf.finding.file}"
+        f"|{cf.finding.line}|{cf.control_id}|{ev_digest}|{model_fp}"
+    )
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

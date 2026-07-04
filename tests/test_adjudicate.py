@@ -281,6 +281,35 @@ def test_adjudicate_verifier_adversarial_timeout_handling(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# C.4: stronger cache key (includes line, evidence, model fingerprint)
+# ---------------------------------------------------------------------------
+
+
+def test_cache_key_distinguishes_line_and_evidence():
+    from audit_packs_ai.adjudicate import _cache_key
+
+    def _mk(line, evidence):
+        f = Finding("CKV_AWS_19", "checkov", "main.tf", line, "high", "msg", evidence)
+        return ControlFinding(f, "nist-800-53", "SC-28", "Title")
+
+    a = _mk(10, "encrypted=false")
+    b = _mk(42, "kms_key_id=null")
+    assert _cache_key(a) != _cache_key(
+        b
+    ), "different line/evidence must produce different cache keys"
+
+
+def test_cache_key_changes_with_model_config():
+    from audit_packs_ai.adjudicate import _cache_key
+
+    f = Finding("CKV_AWS_19", "checkov", "main.tf", 5, "high", "msg", "ev")
+    cf = ControlFinding(f, "nist-800-53", "SC-13", "Title")
+    config_a = {"detector": {"provider": "openai", "model": "gpt-4o"}}
+    config_b = {"detector": {"provider": "anthropic", "model": "claude-opus-4-5"}}
+    assert _cache_key(cf, config_a) != _cache_key(cf, config_b)
+
+
+# ---------------------------------------------------------------------------
 # A.6: repo-supplied model config trust gating
 # ---------------------------------------------------------------------------
 
