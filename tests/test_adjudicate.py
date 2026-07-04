@@ -203,11 +203,9 @@ class TestCaching:
             "rationale": "cached",
         }
         cf = _cf()
-        import hashlib
+        from audit_packs_ai.adjudicate import _cache_key
 
-        key = hashlib.sha256(
-            f"{cf.finding.check_id}|{cf.framework}|{cf.finding.file}|{cf.control_id}".encode()
-        ).hexdigest()
+        key = _cache_key(cf)
         (cache_dir / f"{key}.json").write_text(json.dumps(cached))
 
         with patch("audit_packs_ai.adjudicate._CACHE_DIR", str(cache_dir)):
