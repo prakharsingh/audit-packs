@@ -1546,6 +1546,22 @@ def pack_publish(pack_path: str, output_dir: str) -> int:
     return 0
 
 
+def _safe_framework(framework: str) -> str:
+    """Validate a framework identifier from a pack's controls.yaml.
+
+    Only allows simple lowercase alphanumeric, hyphen, and underscore names —
+    no path separators, no dots, no spaces — so the value is safe to use as a
+    directory name component inside the install dir.
+    """
+    import re
+
+    if not isinstance(framework, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9_-]*", framework
+    ):
+        raise ValueError(f"unsafe framework id in pack: {framework!r}")
+    return framework
+
+
 def pack_install(source: str, output_dir: str = None) -> int:
     import urllib.request
     import tarfile
@@ -1559,7 +1575,10 @@ def pack_install(source: str, output_dir: str = None) -> int:
     os.makedirs(output_dir, exist_ok=True)
 
     url = source
-    if not (source.startswith("http://") or source.startswith("https://")):
+    if source.startswith("http://"):
+        print("Error: refusing insecure http:// pack source; use https://")
+        return 1
+    if not source.startswith("https://"):
         if os.path.exists(source):
             tarball_path = source
             url = None
@@ -1610,7 +1629,7 @@ def pack_install(source: str, output_dir: str = None) -> int:
     try:
         with tempfile.TemporaryDirectory() as extract_tmp:
             with tarfile.open(tarball_path, "r:gz") as tar:
-                tar.extractall(path=extract_tmp)
+                tar.extractall(path=extract_tmp, filter="data")
 
             controls_src_path = None
             for root, dirs, files in os.walk(extract_tmp):
@@ -1627,9 +1646,11 @@ def pack_install(source: str, output_dir: str = None) -> int:
             pack_root = os.path.dirname(controls_src_path)
             with open(controls_src_path) as fh:
                 data = yaml.safe_load(fh) or {}
-            framework = data.get("framework")
-            if not framework:
-                print("Error: Pack controls.yaml is missing the 'framework' ID.")
+            raw_framework = data.get("framework")
+            try:
+                framework = _safe_framework(raw_framework or "")
+            except ValueError as exc:
+                print(f"Error: {exc}")
                 return 1
 
             target_install_dir = os.path.join(output_dir, framework)
