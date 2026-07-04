@@ -66,6 +66,14 @@ def iter_controls(packs_dir: str, framework: str) -> list[dict]:
 
     if crosswalk_id:
         canonical = load_pack(_pack_path(packs_dir, crosswalk_id))
+        if canonical is None:
+            import sys
+
+            print(
+                f"\n⚠️  crosswalk pack '{crosswalk_id}' not found for '{framework}' — skipping.",
+                file=sys.stderr,
+            )
+            return []
         canon_checks = _canonical_check_ids(canonical)
         result = []
         for control in pack["controls"]:
