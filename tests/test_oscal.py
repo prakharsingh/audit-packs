@@ -112,3 +112,40 @@ class TestToAssessmentResults:
         result = to_assessment_results([])
         ar = result["assessment-results"]
         assert ar["results"] == []
+
+    def test_result_has_start_timestamp(self):
+        """Every result MUST have a 'start' field (required by OSCAL schema)."""
+        f = Finding("CKV_AWS_19", "checkov", "main.tf", 5, "high", "msg", "ev")
+        cf = ControlFinding(f, "nist-800-53", "SC-13", "Cryptographic Protection")
+        statuses = [_status("nist-800-53", "SC-13", AssessmentStatus.FAIL, (cf,))]
+        result = to_assessment_results(statuses)
+        nist_result = result["assessment-results"]["results"][0]
+        assert "start" in nist_result
+        assert nist_result["start"].endswith("Z")
+
+    def test_related_observations_only_has_uuid_key(self):
+        """related-observations entries must contain ONLY 'observation-uuid' per OSCAL spec."""
+        f = Finding("CKV_AWS_19", "checkov", "main.tf", 5, "high", "msg", "ev")
+        cf = ControlFinding(f, "nist-800-53", "SC-13", "Cryptographic Protection")
+        statuses = [_status("nist-800-53", "SC-13", AssessmentStatus.FAIL, (cf,))]
+        result = to_assessment_results(statuses)
+        nist_result = result["assessment-results"]["results"][0]
+        for finding in nist_result["findings"]:
+            for ro in finding.get("related-observations", []):
+                assert set(ro.keys()) == {
+                    "observation-uuid"
+                }, f"related-observations entry has illegal keys: {set(ro.keys())}"
+
+    def test_observations_declared_at_result_level(self):
+        """observation UUIDs in related-observations must be declared in result['observations']."""
+        f = Finding("CKV_AWS_19", "checkov", "main.tf", 5, "high", "msg", "ev")
+        cf = ControlFinding(f, "nist-800-53", "SC-13", "Cryptographic Protection")
+        statuses = [_status("nist-800-53", "SC-13", AssessmentStatus.FAIL, (cf,))]
+        result = to_assessment_results(statuses)
+        nist_result = result["assessment-results"]["results"][0]
+        declared_uuids = {o["uuid"] for o in nist_result.get("observations", [])}
+        for finding in nist_result["findings"]:
+            for ro in finding.get("related-observations", []):
+                assert (
+                    ro["observation-uuid"] in declared_uuids
+                ), f"observation-uuid {ro['observation-uuid']!r} not declared in observations"
