@@ -39,7 +39,6 @@ function runAuditInit() {
         vscode.window.showErrorMessage('Please open a workspace folder to initialize Audit Packs.');
         return;
     }
-    const workspaceRoot = workspaceFolders[0].uri.fsPath;
 
     // Run 'audit-packs --init' through integrated terminal
     const terminal = vscode.window.createTerminal('Audit Packs Init');
@@ -54,13 +53,27 @@ function runAuditScan(targetDocument?: vscode.TextDocument) {
     }
     const workspaceRoot = workspaceFolders[0].uri.fsPath;
 
+    // Gate on Workspace Trust — a malicious .vscode/settings.json could otherwise
+    // set frameworks/failOn/adjudicationMode to values that influence the scan.
+    if (!vscode.workspace.isTrusted) {
+        vscode.window.showWarningMessage('audit-packs: workspace is not trusted; scan skipped.');
+        return;
+    }
+
     const config = vscode.workspace.getConfiguration('auditPacks');
     const frameworks = config.get<string>('frameworks', 'nist-800-53,soc2');
     const failOn = config.get<string>('failOn', 'high');
     const adjudicationMode = config.get<string>('adjudicationMode', 'off');
 
-    // Run audit-packs full scan and generate aggregate SARIF file
-    const command = `audit-packs --frameworks ${frameworks} --fail-on ${failOn} --adjudication-mode ${adjudicationMode} --workspace "${workspaceRoot}" --scan-mode full`;
+    // Use execFile (arg array) instead of exec (shell string) to prevent
+    // shell injection via settings values.
+    const args = [
+        '--frameworks', frameworks,
+        '--fail-on', failOn,
+        '--adjudication-mode', adjudicationMode,
+        '--workspace', workspaceRoot,
+        '--scan-mode', 'full',
+    ];
 
     vscode.window.withProgress({
         location: vscode.ProgressLocation.Notification,
@@ -68,7 +81,7 @@ function runAuditScan(targetDocument?: vscode.TextDocument) {
         cancellable: false
     }, () => {
         return new Promise<void>((resolve) => {
-            cp.exec(command, { cwd: workspaceRoot }, (error, stdout, stderr) => {
+            cp.execFile('audit-packs', args, { cwd: workspaceRoot }, (_error, _stdout, _stderr) => {
                 const sarifPath = path.join(workspaceRoot, 'audit-packs.sarif');
                 if (fs.existsSync(sarifPath)) {
                     parseSarifAndDiagnostics(sarifPath);
