@@ -151,3 +151,21 @@ def test_gitleaks_filenotfound_returns_empty():
     ):
         result = engine.run_scan("/tmp/target", {})
     assert result == {"runs": []}
+
+
+def test_gitleaks_cmd_includes_redact():
+    """gitleaks must always pass --redact so raw secrets never appear in SARIF output."""
+    engine = GitleaksEngine()
+    captured = {}
+
+    async def _capture(*args, **kwargs):
+        captured["cmd"] = args
+        raise FileNotFoundError  # short-circuit after capturing argv
+
+    with patch("asyncio.create_subprocess_exec", side_effect=_capture):
+        engine.run_scan("/tmp/target", {})
+
+    assert captured, "subprocess was never called"
+    assert (
+        "--redact" in captured["cmd"]
+    ), f"--redact missing from gitleaks argv: {captured['cmd']}"

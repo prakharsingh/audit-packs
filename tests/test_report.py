@@ -366,3 +366,40 @@ def test_build_summary_comment_shows_score_formula():
     summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
     assert "0.20" in summary or "rule" in summary
     assert "Threshold" in summary or "threshold" in summary.lower()
+
+
+# ---------------------------------------------------------------------------
+# mask_evidence
+# ---------------------------------------------------------------------------
+
+
+def test_secret_evidence_masked():
+    from audit_packs_core.redact import mask_evidence
+
+    raw = "AKIAIOSFODNN7EXAMPLE"
+    masked = mask_evidence("gitleaks", raw)
+    assert raw not in masked
+    assert "fingerprint" in masked
+
+
+def test_secret_evidence_fingerprint_stable():
+    """Same evidence → same fingerprint (deterministic)."""
+    from audit_packs_core.redact import mask_evidence
+
+    raw = "AKIAIOSFODNN7EXAMPLE"
+    assert mask_evidence("gitleaks", raw) == mask_evidence("gitleaks", raw)
+
+
+def test_non_secret_evidence_passthrough():
+    from audit_packs_core.redact import mask_evidence
+
+    evidence = "ssl_context.verify = False"
+    assert mask_evidence("semgrep", evidence) == evidence
+    assert mask_evidence("checkov", evidence) == evidence
+
+
+def test_empty_evidence_passthrough():
+    from audit_packs_core.redact import mask_evidence
+
+    assert mask_evidence("gitleaks", "") == ""
+    assert mask_evidence("gitleaks", None) is None  # type: ignore[arg-type]

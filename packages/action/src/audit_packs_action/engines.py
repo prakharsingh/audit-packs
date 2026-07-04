@@ -546,6 +546,7 @@ class GitleaksEngine(BaseEngine):
                 "--source",
                 target,
                 "--no-git",
+                "--redact",
             ]
             try:
                 proc = await asyncio.create_subprocess_exec(

@@ -8,6 +8,7 @@ from audit_packs_core.models import (
     AssessmentStatus,
     severity_rank,
 )
+from audit_packs_core.redact import mask_evidence
 
 # Status display helpers
 _STATUS_ICON = {
@@ -51,7 +52,7 @@ def build_comments(scored_findings: list, commit_sha: str) -> list[dict]:
             f"- Severity: `{f.severity}`  |  Engine: `{f.engine}` (`{f.check_id}`)\n"
             f"- Finding: {f.message}\n"
             f"- Score breakdown: {breakdown}\n"
-            f"Evidence: `{f.evidence}`\n"
+            f"Evidence: `{mask_evidence(f.engine, f.evidence)}`\n"
             f"Rationale: {result.rationale}"
         )
         comments.append({"path": f.file, "line": f.line, "side": "RIGHT", "body": body})
@@ -438,7 +439,7 @@ def post_slack_message(
                             f"  Severity: `{f.severity}` | Engine: `{f.engine}`\n"
                             f"  File: `{f.file}:{f.line}`\n"
                             f"  Finding: {f.message}\n"
-                            f"  Evidence: `{f.evidence}`"
+                            f"  Evidence: `{mask_evidence(f.engine, f.evidence)}`"
                         ),
                     },
                 }
@@ -509,7 +510,7 @@ def create_jira_issue(
                 f"- [{cf.framework.upper()} / {cf.control_id}] {cf.control_title} ({f.severity})\n"
                 f"  File: {f.file}:{f.line}\n"
                 f"  Message: {f.message}\n"
-                f"  Evidence: {f.evidence}\n\n"
+                f"  Evidence: {mask_evidence(f.engine, f.evidence)}\n\n"
             )
         issue_summary = f"Compliance Audit Failure: {len(surfaced)} findings detected"
     else:
