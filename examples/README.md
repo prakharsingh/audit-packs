@@ -29,7 +29,7 @@ Drop-in `audit-models.yaml` files for the AI adjudication ensemble. Set `models-
 
 ## Org-policy packs (`org-policy/`)
 
-Industry-specific `org-policy.yaml` templates that layer internal controls on top of the standard framework packs. Copy to `packs/org-policy.yaml` and add `org-policy` to your `frameworks:` input.
+Industry-specific `org-policy.yaml` templates that layer internal controls on top of the standard framework packs. Copy to `packs/org-policy/controls.yaml` and add `org-policy` to your `frameworks:` input.
 
 | File | Industry | Pairs with |
 |---|---|---|
