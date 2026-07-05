@@ -205,7 +205,8 @@ class TestCaching:
         cf = _cf()
         from audit_packs_ai.adjudicate import _cache_key
 
-        key = _cache_key(cf)
+        # Key must match the model config used at adjudicate() call-time
+        key = _cache_key(cf, _DEFAULT_CONFIG)
         (cache_dir / f"{key}.json").write_text(json.dumps(cached))
 
         with patch("audit_packs_ai.adjudicate._CACHE_DIR", str(cache_dir)):
@@ -215,6 +216,47 @@ class TestCaching:
                 )
                 mock.assert_not_called()
         assert result.model_consensus == pytest.approx(0.9)
+
+    def test_cache_miss_when_model_changes(self, tmp_path, monkeypatch):
+        """Changing the model config must invalidate the cache (production path test)."""
+        monkeypatch.setenv("AUDIT_CACHE", "on")
+        cache_dir = tmp_path / ".audit-cache"
+        cache_dir.mkdir()
+
+        config_a = {
+            "detector": {"provider": "openai", "model": "gpt-4o"},
+            "verifier": {"provider": "anthropic", "model": "claude-opus-4-5"},
+            "challenger": {"provider": "google", "model": "gemini-1.5-pro"},
+            "consensus": {"provider": "openai", "model": "gpt-4o"},
+        }
+        config_b = {
+            "detector": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+            "verifier": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+            "challenger": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+            "consensus": {"provider": "anthropic", "model": "claude-haiku-4-5"},
+        }
+        cf = _cf()
+        from audit_packs_ai.adjudicate import _load_cache, _save_cache
+
+        # Write a cache entry with config_a
+        result_a = AdjudicationResult(
+            control_finding=cf,
+            detector_score=0.9,
+            verifier_argument="v",
+            challenger_argument="a",
+            consensus_score=0.9,
+            model_consensus=0.9,
+            rationale="from_a",
+        )
+        with patch("audit_packs_ai.adjudicate._CACHE_DIR", str(cache_dir)):
+            _save_cache(cf, result_a, config_a)
+            # Same config → hit
+            hit = _load_cache(cf, config_a)
+            assert hit is not None, "expected cache hit for config_a"
+            assert hit.rationale == "from_a"
+            # Different config → miss
+            miss = _load_cache(cf, config_b)
+            assert miss is None, "expected cache miss when model config changes"
 
 
 def test_call_role_anthropic_strips_code_fences(monkeypatch):

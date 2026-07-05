@@ -275,10 +275,12 @@ def _cache_key(cf: ControlFinding, model_config: dict | None = None) -> str:
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _load_cache(cf: ControlFinding) -> AdjudicationResult | None:
+def _load_cache(
+    cf: ControlFinding, model_config: dict | None = None
+) -> AdjudicationResult | None:
     if os.environ.get("AUDIT_CACHE", "on") == "off":
         return None
-    path = os.path.join(_CACHE_DIR, f"{_cache_key(cf)}.json")
+    path = os.path.join(_CACHE_DIR, f"{_cache_key(cf, model_config)}.json")
     if not os.path.exists(path):
         return None
     try:
@@ -297,11 +299,13 @@ def _load_cache(cf: ControlFinding) -> AdjudicationResult | None:
         return None
 
 
-def _save_cache(cf: ControlFinding, result: AdjudicationResult) -> None:
+def _save_cache(
+    cf: ControlFinding, result: AdjudicationResult, model_config: dict | None = None
+) -> None:
     if os.environ.get("AUDIT_CACHE", "on") == "off":
         return
     os.makedirs(_CACHE_DIR, exist_ok=True)
-    path = os.path.join(_CACHE_DIR, f"{_cache_key(cf)}.json")
+    path = os.path.join(_CACHE_DIR, f"{_cache_key(cf, model_config)}.json")
     try:
         with open(path, "w") as fh:
             json.dump(
@@ -385,7 +389,7 @@ def adjudicate(
             rationale="adjudication disabled",
         )
 
-    cached = _load_cache(cf)
+    cached = _load_cache(cf, model_config)
     if cached is not None:
         return cached
 
@@ -502,5 +506,5 @@ def adjudicate(
         model_consensus=consensus_score,
         rationale=rationale,
     )
-    _save_cache(cf, result)
+    _save_cache(cf, result, model_config)
     return result
