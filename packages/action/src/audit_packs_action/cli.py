@@ -24,7 +24,6 @@ from audit_packs_ai.adjudicate import AdjudicationMode
 from audit_packs_core.models import SEVERITIES
 from audit_packs_action.engines import (
     run_git_diff,
-    read_codeql_sarif,
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
@@ -204,74 +203,45 @@ def _rel(path: str, repo_dir: str) -> str:
     return path
 
 
-def analyze(
-    repo_dir,
-    changed,
-    packs_dir,
-    rules_path,
-    frameworks,
-    adj_mode=AdjudicationMode.OFF,
-    model_config=None,
-    pr_context=None,
-    codeql_sarif_dir="",
-    precision_data=None,
-    weights=None,
-    threshold=0.70,
-    ast_rules_dir="ast-rules",
-    trivy_enabled=False,
-    trivy_image="",
-    tfsec_enabled=False,
-    gitleaks_enabled=False,
+def _run_engines_parallel(
+    repo_dir: str,
+    rules_path: str,
+    *,
+    codeql_sarif_dir: str = "",
+    ast_rules_dir=None,
+    trivy_enabled: bool = False,
+    trivy_image: str = "",
+    tfsec_enabled: bool = False,
+    gitleaks_enabled: bool = False,
     scanners_dir=None,
-):
-    """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines."""
-    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
-    from audit_packs_evidence.evidence import enrich, evidence_confidence
-    from audit_packs_core.dataflow import extract_data_flows, flow_confidence
-    from audit_packs_ai.confidence import (
-        ScoreComponents,
-        apply_confidence_gate,
-        get_historical_precision,
-        control_severity_score,
+) -> dict:
+    """Run all scan engines once and return a dict of engine-name → SARIF dict.
+
+    The dict always has these keys: checkov, semgrep, codeql, ast,
+    trivy_fs, trivy_img, tfsec, gitleaks, plugins.
+    """
+    import asyncio
+    from audit_packs_action.engines import (
+        ASTEngine,
+        CheckovEngine,
+        CodeQLEngine,
+        GitleaksEngine,
+        SemgrepEngine,
+        TfsecEngine,
+        TrivyEngine,
+        load_plugins,
     )
-    from audit_packs_ai.adjudicate import adjudicate as adj_finding
-    from audit_packs_core.normalize import extract_rule_confidences
 
-    if model_config is None:
-        from audit_packs_ai.adjudicate import load_model_config
-
-        model_config = load_model_config()
-    if precision_data is None:
-        precision_data = {}
-    if weights is None:
-        from audit_packs_ai.confidence import DEFAULT_WEIGHTS
-
-        weights = DEFAULT_WEIGHTS
-
-    # Run detection engines in parallel using async engines
-    async def _run_scans_parallel():
-        import asyncio
-        from audit_packs_action.engines import (
-            CheckovEngine,
-            SemgrepEngine,
-            CodeQLEngine,
-            ASTEngine,
-            TrivyEngine,
-            TfsecEngine,
-            GitleaksEngine,
-            load_plugins,
-        )
-
+    async def _gather():
         checkov_task = asyncio.create_task(CheckovEngine().run_scan_async(repo_dir, {}))
         semgrep_task = asyncio.create_task(
             SemgrepEngine().run_scan_async(repo_dir, {"rules_path": rules_path})
         )
-        if codeql_sarif_dir:
-            codeql_task = asyncio.create_task(
-                CodeQLEngine().run_scan_async(codeql_sarif_dir, {})
-            )
-        else:
-            codeql_task = None
+        codeql_task = (
+            asyncio.create_task(CodeQLEngine().run_scan_async(codeql_sarif_dir, {}))
+            if codeql_sarif_dir
+            else None
+        )
         ast_task = (
             asyncio.create_task(
                 ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
@@ -303,71 +273,65 @@ def analyze(
         )
 
         plugins = load_plugins(scanners_dir)
-        plugin_tasks = []
-        for p in plugins:
-            plugin_tasks.append(
-                (p.name, asyncio.create_task(p.run_scan_async(repo_dir, {})))
-            )
+        plugin_tasks = [
+            (p.name, asyncio.create_task(p.run_scan_async(repo_dir, {})))
+            for p in plugins
+        ]
 
-        tasks = [checkov_task, semgrep_task]
-        if ast_task:
-            tasks.append(ast_task)
-        if codeql_task:
-            tasks.append(codeql_task)
-        if trivy_fs_task:
-            tasks.append(trivy_fs_task)
-        if trivy_img_task:
-            tasks.append(trivy_img_task)
-        if tfsec_task:
-            tasks.append(tfsec_task)
-        if gitleaks_task:
-            tasks.append(gitleaks_task)
+        ordered = [checkov_task, semgrep_task]
+        for t in [
+            codeql_task,
+            ast_task,
+            trivy_fs_task,
+            trivy_img_task,
+            tfsec_task,
+            gitleaks_task,
+        ]:
+            if t:
+                ordered.append(t)
+        plugin_start_idx = len(ordered)
+        for _, pt in plugin_tasks:
+            ordered.append(pt)
 
-        plugin_start_idx = len(tasks)
-        for _, p_task in plugin_tasks:
-            tasks.append(p_task)
+        results = await asyncio.gather(*ordered)
 
-        results = await asyncio.gather(*tasks)
-
-        c_sarif = results[0]
-        s_sarif = results[1]
+        checkov = results[0]
+        semgrep = results[1]
         idx = 2
-        a_sarif = results[idx] if ast_task else {"runs": []}
-        if ast_task:
-            idx += 1
-        q_sarif = results[idx] if codeql_task else {"runs": []}
+        codeql = results[idx] if codeql_task else {"runs": []}
         if codeql_task:
             idx += 1
-        t_fs_sarif = results[idx] if trivy_fs_task else {"runs": []}
+        ast = results[idx] if ast_task else {"runs": []}
+        if ast_task:
+            idx += 1
+        trivy_fs = results[idx] if trivy_fs_task else {"runs": []}
         if trivy_fs_task:
             idx += 1
-        t_img_sarif = results[idx] if trivy_img_task else {"runs": []}
+        trivy_img = results[idx] if trivy_img_task else {"runs": []}
         if trivy_img_task:
             idx += 1
-        tf_sarif = results[idx] if tfsec_task else {"runs": []}
+        tfsec = results[idx] if tfsec_task else {"runs": []}
         if tfsec_task:
             idx += 1
-        gl_sarif = results[idx] if gitleaks_task else {"runs": []}
+        gitleaks = results[idx] if gitleaks_task else {"runs": []}
         if gitleaks_task:
             idx += 1
 
-        plugin_results = {}
+        plugins_out = {}
         for (p_name, _), res in zip(plugin_tasks, results[plugin_start_idx:]):
-            plugin_results[p_name] = res
+            plugins_out[p_name] = res
 
-        return (
-            c_sarif,
-            s_sarif,
-            q_sarif,
-            a_sarif,
-            t_fs_sarif,
-            t_img_sarif,
-            tf_sarif,
-            gl_sarif,
-            plugin_results,
-        )
-
-    import asyncio
+        return {
+            "checkov": checkov,
+            "semgrep": semgrep,
+            "codeql": codeql,
+            "ast": ast,
+            "trivy_fs": trivy_fs,
+            "trivy_img": trivy_img,
+            "tfsec": tfsec,
+            "gitleaks": gitleaks,
+            "plugins": plugins_out,
+        }
 
     try:
         asyncio.get_running_loop()
@@ -375,34 +339,81 @@ def analyze(
     except RuntimeError:
         _loop_running = False
 
-    coro = _run_scans_parallel()
+    coro = _gather()
     if _loop_running:
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
-            (
-                checkov_sarif,
-                semgrep_sarif,
-                codeql_sarif,
-                ast_sarif,
-                trivy_fs_sarif,
-                trivy_img_sarif,
-                tfsec_sarif,
-                gitleaks_sarif,
-                plugin_sarifs,
-            ) = _ex.submit(asyncio.run, coro).result()
-    else:
-        (
-            checkov_sarif,
-            semgrep_sarif,
-            codeql_sarif,
-            ast_sarif,
-            trivy_fs_sarif,
-            trivy_img_sarif,
-            tfsec_sarif,
-            gitleaks_sarif,
-            plugin_sarifs,
-        ) = asyncio.run(coro)
+            return _ex.submit(asyncio.run, coro).result()
+    return asyncio.run(coro)
+
+
+def analyze(
+    repo_dir,
+    changed,
+    packs_dir,
+    rules_path,
+    frameworks,
+    adj_mode=AdjudicationMode.OFF,
+    model_config=None,
+    pr_context=None,
+    codeql_sarif_dir="",
+    precision_data=None,
+    weights=None,
+    threshold=0.70,
+    ast_rules_dir="ast-rules",
+    trivy_enabled=False,
+    trivy_image="",
+    tfsec_enabled=False,
+    gitleaks_enabled=False,
+    scanners_dir=None,
+    precomputed_sarif=None,
+):
+    """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines."""
+    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
+    from audit_packs_evidence.evidence import enrich, evidence_confidence
+    from audit_packs_core.dataflow import extract_data_flows, flow_confidence
+    from audit_packs_ai.confidence import (
+        ScoreComponents,
+        apply_confidence_gate,
+        get_historical_precision,
+        control_severity_score,
+    )
+    from audit_packs_ai.adjudicate import adjudicate as adj_finding
+    from audit_packs_core.normalize import extract_rule_confidences
+
+    if model_config is None:
+        from audit_packs_ai.adjudicate import load_model_config
+
+        model_config = load_model_config()
+    if precision_data is None:
+        precision_data = {}
+    if weights is None:
+        from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
+        weights = DEFAULT_WEIGHTS
+
+    if precomputed_sarif is None:
+        precomputed_sarif = _run_engines_parallel(
+            repo_dir,
+            rules_path,
+            codeql_sarif_dir=codeql_sarif_dir,
+            ast_rules_dir=ast_rules_dir,
+            trivy_enabled=trivy_enabled,
+            trivy_image=trivy_image,
+            tfsec_enabled=tfsec_enabled,
+            gitleaks_enabled=gitleaks_enabled,
+            scanners_dir=scanners_dir,
+        )
+    checkov_sarif = precomputed_sarif["checkov"]
+    semgrep_sarif = precomputed_sarif["semgrep"]
+    codeql_sarif = precomputed_sarif["codeql"]
+    ast_sarif = precomputed_sarif["ast"]
+    trivy_fs_sarif = precomputed_sarif["trivy_fs"]
+    trivy_img_sarif = precomputed_sarif["trivy_img"]
+    tfsec_sarif = precomputed_sarif["tfsec"]
+    gitleaks_sarif = precomputed_sarif["gitleaks"]
+    plugin_sarifs = precomputed_sarif["plugins"]
 
     # Run all registered detection agents for Phase 2
     from audit_packs_evidence.agents import build_agents
@@ -554,6 +565,7 @@ def assess(
     tfsec_enabled=False,
     gitleaks_enabled=False,
     scanners_dir=None,
+    precomputed_sarif=None,
 ):
     """Run engines over the full workspace and return ControlStatus objects.
 
@@ -583,140 +595,27 @@ def assess(
 
         weights = DEFAULT_WEIGHTS
 
-    # Run detection engines in parallel using async engines
-    async def _run_scans_parallel_assess():
-        import asyncio
-        from audit_packs_action.engines import (
-            CheckovEngine,
-            SemgrepEngine,
-            ASTEngine,
-            TrivyEngine,
-            TfsecEngine,
-            GitleaksEngine,
-            load_plugins,
+    if precomputed_sarif is None:
+        precomputed_sarif = _run_engines_parallel(
+            repo_dir,
+            rules_path,
+            codeql_sarif_dir=codeql_sarif_dir,
+            ast_rules_dir=ast_rules_dir,
+            trivy_enabled=trivy_enabled,
+            trivy_image=trivy_image,
+            tfsec_enabled=tfsec_enabled,
+            gitleaks_enabled=gitleaks_enabled,
+            scanners_dir=scanners_dir,
         )
-
-        checkov_task = asyncio.create_task(CheckovEngine().run_scan_async(repo_dir, {}))
-        semgrep_task = asyncio.create_task(
-            SemgrepEngine().run_scan_async(repo_dir, {"rules_path": rules_path})
-        )
-        ast_task = (
-            asyncio.create_task(
-                ASTEngine().run_scan_async(repo_dir, {"rules_dir": ast_rules_dir})
-            )
-            if ast_rules_dir
-            else None
-        )
-        trivy_fs_task = (
-            asyncio.create_task(TrivyEngine().run_scan_async(repo_dir, {}))
-            if trivy_enabled
-            else None
-        )
-        trivy_img_task = (
-            asyncio.create_task(
-                TrivyEngine().run_scan_async("", {"image": trivy_image})
-            )
-            if (trivy_enabled and trivy_image)
-            else None
-        )
-        tfsec_task = (
-            asyncio.create_task(TfsecEngine().run_scan_async(repo_dir, {}))
-            if tfsec_enabled
-            else None
-        )
-        gitleaks_task = (
-            asyncio.create_task(GitleaksEngine().run_scan_async(repo_dir, {}))
-            if gitleaks_enabled
-            else None
-        )
-
-        plugins = load_plugins(scanners_dir)
-        plugin_tasks = []
-        for p in plugins:
-            plugin_tasks.append(
-                (p.name, asyncio.create_task(p.run_scan_async(repo_dir, {})))
-            )
-
-        tasks = [checkov_task, semgrep_task]
-        if ast_task:
-            tasks.append(ast_task)
-        if trivy_fs_task:
-            tasks.append(trivy_fs_task)
-        if trivy_img_task:
-            tasks.append(trivy_img_task)
-        if tfsec_task:
-            tasks.append(tfsec_task)
-        if gitleaks_task:
-            tasks.append(gitleaks_task)
-
-        plugin_start_idx = len(tasks)
-        for _, p_task in plugin_tasks:
-            tasks.append(p_task)
-
-        results = await asyncio.gather(*tasks)
-
-        c_sarif, s_sarif = results[0], results[1]
-        idx = 2
-        a_sarif = results[idx] if ast_task else {"runs": []}
-        if ast_task:
-            idx += 1
-        t_fs = results[idx] if trivy_fs_task else {"runs": []}
-        if trivy_fs_task:
-            idx += 1
-        t_img = results[idx] if trivy_img_task else {"runs": []}
-        if trivy_img_task:
-            idx += 1
-        tf = results[idx] if tfsec_task else {"runs": []}
-        if tfsec_task:
-            idx += 1
-        gl = results[idx] if gitleaks_task else {"runs": []}
-        if gitleaks_task:
-            idx += 1
-
-        plugin_results = {}
-        for (p_name, _), res in zip(plugin_tasks, results[plugin_start_idx:]):
-            plugin_results[p_name] = res
-
-        return c_sarif, s_sarif, a_sarif, t_fs, t_img, tf, gl, plugin_results
-
-    import asyncio
-
-    try:
-        asyncio.get_running_loop()
-        _loop_running = True
-    except RuntimeError:
-        _loop_running = False
-
-    coro = _run_scans_parallel_assess()
-    if _loop_running:
-        import concurrent.futures
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
-            (
-                checkov_sarif,
-                semgrep_sarif,
-                ast_sarif,
-                trivy_fs_sarif,
-                trivy_img_sarif,
-                tfsec_sarif,
-                gitleaks_sarif,
-                plugin_sarifs,
-            ) = _ex.submit(asyncio.run, coro).result()
-    else:
-        (
-            checkov_sarif,
-            semgrep_sarif,
-            ast_sarif,
-            trivy_fs_sarif,
-            trivy_img_sarif,
-            tfsec_sarif,
-            gitleaks_sarif,
-            plugin_sarifs,
-        ) = asyncio.run(coro)
-
-    codeql_sarif = (
-        read_codeql_sarif(codeql_sarif_dir) if codeql_sarif_dir else {"runs": []}
-    )
+    checkov_sarif = precomputed_sarif["checkov"]
+    semgrep_sarif = precomputed_sarif["semgrep"]
+    codeql_sarif = precomputed_sarif["codeql"]
+    ast_sarif = precomputed_sarif["ast"]
+    trivy_fs_sarif = precomputed_sarif["trivy_fs"]
+    trivy_img_sarif = precomputed_sarif["trivy_img"]
+    tfsec_sarif = precomputed_sarif["tfsec"]
+    gitleaks_sarif = precomputed_sarif["gitleaks"]
+    plugin_sarifs = precomputed_sarif["plugins"]
     rule_confidences: dict[str, float] = {}
     rule_confidences.update(extract_rule_confidences(checkov_sarif, "checkov"))
     rule_confidences.update(extract_rule_confidences(semgrep_sarif, "semgrep"))
@@ -2044,11 +1943,27 @@ def main() -> int:
     else:
         spinner = CliSpinner()  # no-op in CI (not a tty)
 
+    precomputed_sarif = None
+    if scan_mode == "both":
+        spinner.start("Running scan engines …")
+        precomputed_sarif = _run_engines_parallel(
+            workspace,
+            rules_path,
+            codeql_sarif_dir=codeql_sarif_dir,
+            ast_rules_dir=ast_rules_dir,
+            trivy_enabled=trivy_enabled,
+            trivy_image=trivy_image,
+            tfsec_enabled=tfsec_enabled,
+            gitleaks_enabled=gitleaks_enabled,
+            scanners_dir=scanners_dir,
+        )
+        spinner.stop("Engines complete")
+
     if scan_mode in ("diff", "both"):
         spinner.start("Computing git diff …")
         diff_text = run_git_diff(workspace, args.base_ref)
         changed = parse_unified_diff(diff_text)
-        spinner.update(f"Running engines on {len(changed)} changed file(s) …")
+        spinner.update(f"Filtering {len(changed)} changed file(s) …")
         scored = analyze(
             workspace,
             changed,
@@ -2068,6 +1983,7 @@ def main() -> int:
             tfsec_enabled=tfsec_enabled,
             gitleaks_enabled=gitleaks_enabled,
             scanners_dir=scanners_dir,
+            precomputed_sarif=precomputed_sarif,
         )
         surfaced_count = sum(1 for sf in scored if sf.surfaced)
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
@@ -2118,6 +2034,7 @@ def main() -> int:
             tfsec_enabled=tfsec_enabled,
             gitleaks_enabled=gitleaks_enabled,
             scanners_dir=scanners_dir,
+            precomputed_sarif=precomputed_sarif,
         )
         n_pass = sum(1 for cs in control_statuses if cs.status.value == "pass")
         n_total = len(control_statuses)

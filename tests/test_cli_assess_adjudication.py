@@ -74,6 +74,7 @@ def _patch_engines(codeql_sarif=None):
         ASTEngine,
         TfsecEngine,
         GitleaksEngine,
+        CodeQLEngine,
     )
 
     async def _mock_checkov(self, target, options):
@@ -81,6 +82,11 @@ def _patch_engines(codeql_sarif=None):
 
     async def _noop(self, *a, **kw):
         return {"runs": []}
+
+    _codeql_data = codeql_sarif if codeql_sarif is not None else {"runs": []}
+
+    async def _mock_codeql(self, target, options):
+        return _codeql_data
 
     @contextlib.contextmanager
     def _ctx():
@@ -92,13 +98,9 @@ def _patch_engines(codeql_sarif=None):
             stack.enter_context(patch.object(ASTEngine, "run_scan_async", _noop))
             stack.enter_context(patch.object(TfsecEngine, "run_scan_async", _noop))
             stack.enter_context(patch.object(GitleaksEngine, "run_scan_async", _noop))
-            if codeql_sarif is not None:
-                stack.enter_context(
-                    patch(
-                        "audit_packs_action.cli.read_codeql_sarif",
-                        return_value=codeql_sarif,
-                    )
-                )
+            stack.enter_context(
+                patch.object(CodeQLEngine, "run_scan_async", _mock_codeql)
+            )
             stack.enter_context(
                 patch("audit_packs_ai.adjudicate.adjudicate", return_value=_ADJ_RESULT)
             )
