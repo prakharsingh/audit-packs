@@ -118,7 +118,6 @@ These directories contain local planning artefacts (implementation plans, design
 
 Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
 
-
 ## v0.5.8 (2026-07-05)
 
 ### Bug Fixes
