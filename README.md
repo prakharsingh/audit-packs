@@ -59,7 +59,7 @@ jobs:
         with:
           fetch-depth: 0     # required for diff-only scanning
 
-      - uses: prakharsingh/audit-packs@v0.5.6
+      - uses: prakharsingh/audit-packs@v0
         with:
           frameworks: nist-800-53,soc2
           fail-on: high
@@ -88,14 +88,36 @@ The action posts inline review comments on changed lines only, writes an OSCAL a
 | `models-config` | `audit-models.yaml` | Repo-relative path to a model routing YAML that maps roles to providers. Falls back to built-in defaults if absent. |
 | `detector-model` | `""` | Override the `detector` role's model (sets `DETECTOR_MODEL` env). |
 | `verifier-model` | `""` | Override the `verifier` role's model (sets `VERIFIER_MODEL` env). |
-| `adversarial-model` | `""` | Override the `adversarial` role's model (sets `ADVERSARIAL_MODEL` env). |
-| `judge-model` | `""` | Override the `judge` role's model (sets `JUDGE_MODEL` env). |
+| `adversarial-model` | `""` | Override the `challenger` role's model (sets `CHALLENGER_MODEL` env). |
+| `judge-model` | `""` | Override the `consensus` role's model (sets `CONSENSUS_MODEL` env). |
 | `codeql-sarif` | `""` | Repo-relative path to directory of CodeQL SARIF files. Gracefully skipped if absent. |
-| `ast-rules` | `ast-rules` | Path to AST rule scripts directory. Scripts in this directory are run against all Python files in the scanned workspace. |
+| `ast-rules` | `ast-rules` | Path to AST rule scripts directory. Scripts here run against all Python files in the workspace. For safety, rules committed **inside the scanned repo** are ignored unless `AUDIT_ALLOW_REPO_CONFIG=true`; a path outside the workspace is always trusted. |
 | `trivy-enabled` | `true` | Enable Trivy filesystem + image scanning. Requires trivy binary ≥ v0.69.2 on the runner. |
 | `trivy-image` | `""` | Docker image reference for `trivy image` scan. Skipped when empty. Only used when `trivy-enabled` is `true`. |
 | `tfsec-enabled` | `true` | Enable tfsec Terraform security checks. |
 | `gitleaks-enabled` | `true` | Enable gitleaks secret detection. |
+
+### Trusting repo-supplied configuration
+
+By default, audit-packs treats the scanned repository as **untrusted**. Rules and configuration files committed inside the workspace cannot affect scan behaviour without an explicit opt-in — this prevents a compromised repo from redirecting scans to attacker-controlled endpoints or injecting malicious AST rules.
+
+Set the environment variable `AUDIT_ALLOW_REPO_CONFIG=true` on the action step to opt in:
+
+```yaml
+- uses: prakharsingh/audit-packs@v0
+  env:
+    AUDIT_ALLOW_REPO_CONFIG: "true"  # trust repo-supplied AST rules and model config
+```
+
+`AUDIT_ALLOW_REPO_CONFIG` governs three things:
+
+| What | Behaviour when `false` (default) | Behaviour when `true` |
+|---|---|---|
+| `ast-rules` dir inside the repo | Silently ignored | Loaded and executed |
+| Auto-discovered scanner plugin dirs inside the repo | Silently ignored | Loaded |
+| `base_url` / `api_key_env` in a repo `audit-models.yaml` | Silently ignored | Honoured |
+
+A path passed via the `ast-rules` input that points **outside** the scanned workspace is always trusted regardless of this flag.
 
 ## Outputs
 
@@ -132,7 +154,7 @@ Comments are **diff-filtered**: only findings on lines added or modified in the 
 When `emit-oscal: true`, the action writes an [OSCAL assessment-results](https://pages.nist.gov/OSCAL/) document to `oscal.json`. This is the machine-readable format GRC tools and FedRAMP / NIST 800-53 evidence packages expect.
 
 ```yaml
-- uses: prakharsingh/audit-packs@v0.5.6
+- uses: prakharsingh/audit-packs@v0
   id: audit
 
 - name: Upload OSCAL evidence
@@ -153,7 +175,7 @@ When `emit-coverage: true`, the action writes `coverage.md` and `coverage.html` 
 When `emit-sarif: true`, findings across all engines are merged into a single SARIF file. Upload it to GitHub Code Scanning for a unified security overview:
 
 ```yaml
-- uses: prakharsingh/audit-packs@v0.5.6
+- uses: prakharsingh/audit-packs@v0
 
 - uses: github/codeql-action/upload-sarif@v3
   with:
@@ -466,7 +488,7 @@ Supported providers: `openai`, `anthropic`, `google`, `ollama`, `openai-compatib
 You can also override individual roles without a config file using per-role inputs:
 
 ```yaml
-- uses: prakharsingh/audit-packs@v0.5.6
+- uses: prakharsingh/audit-packs@v0
   with:
     frameworks: nist-800-53
     adjudication-mode: enforce
@@ -514,7 +536,7 @@ audit-packs can consume CodeQL SARIF artifacts to combine SAST findings with IaC
     output: codeql-results   # write SARIF to this directory
     upload: false            # prevent double-upload; audit-packs handles it
 
-- uses: prakharsingh/audit-packs@v0.5.6
+- uses: prakharsingh/audit-packs@v0
   with:
     frameworks: nist-800-53,soc2
     codeql-sarif: codeql-results
