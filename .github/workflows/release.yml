@@ -80,7 +80,7 @@ jobs:
 
       - name: Build all packages
         if: steps.semantic.outputs.released == 'true'
-        run: uv build --all-packages
+        run: uv build --all-packages --out-dir dist
 
       - name: Publish package distributions to PyPI
         if: steps.semantic.outputs.released == 'true'
