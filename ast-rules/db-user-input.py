@@ -21,6 +21,8 @@ def _is_db_execute(node: ast.Call) -> bool:
             "cursor.execute",
             "conn.execute",
             "connection.execute",
+            "session.execute",
+            "engine.execute",
         )
     )
 
@@ -31,6 +33,10 @@ def _is_vulnerable_str(node: ast.AST) -> bool:
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
         left_str = ast.unparse(node.left)
         if SQL_KEYWORDS.search(left_str):
+            return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        full_str = ast.unparse(node)
+        if SQL_KEYWORDS.search(full_str):
             return True
     if (
         isinstance(node, ast.Call)
@@ -59,7 +65,7 @@ def detect(tree: ast.AST, source_text: str, filename: str) -> list[dict]:
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef):
             for arg in node.args.args:
-                if "request" in arg.arg or "user_input" in arg.arg:
+                if arg.arg == "request" or arg.arg == "user_input":
                     user_vars.add(arg.arg)
 
     for node in ast.walk(tree):

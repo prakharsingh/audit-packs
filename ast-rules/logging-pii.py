@@ -7,7 +7,7 @@ CONFIDENCE = "MEDIUM"
 DESCRIPTION = "Logging call with object containing PII-named fields."
 
 PII_REGEX = re.compile(
-    r"(?i)(ssn|dob|card_number|passport_no|social_security|credit_card|cvv|tax_id)"
+    r"(?i)(\bssn\b|\bdob\b|card_number|passport_no|social_security|credit_card|\bcvv\b|tax_id)"
 )
 
 
@@ -57,9 +57,7 @@ def detect(tree: ast.AST, source_text: str, filename: str) -> list[dict]:
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     tname = target.id.lower()
-                    if any(c.lower() in tname for c in pii_classes) or any(
-                        p in tname for p in ("patient", "user", "customer")
-                    ):
+                    if any(c.lower() in tname for c in pii_classes):
                         pii_vars.add(target.id)
 
     for node in ast.walk(tree):

@@ -7,7 +7,7 @@ CONFIDENCE = "MEDIUM"
 DESCRIPTION = "Decorator-less public endpoint returning model with PII fields."
 
 PII_REGEX = re.compile(
-    r"(?i)(ssn|dob|card_number|passport_no|social_security|credit_card|cvv|tax_id)"
+    r"(?i)(\bssn\b|\bdob\b|card_number|passport_no|social_security|credit_card|\bcvv\b|tax_id)"
 )
 ROUTE_DECORATORS = {"route", "get", "post", "put", "delete", "patch"}
 AUTH_DECORATORS = {
@@ -21,8 +21,12 @@ AUTH_DECORATORS = {
 
 
 def _is_route(decorator: ast.AST) -> bool:
-    dec_str = ast.unparse(decorator)
-    return any(r in dec_str for r in ROUTE_DECORATORS)
+    # Require attribute-style call: app.route(...), bp.get(...), router.post(...), etc.
+    if isinstance(decorator, ast.Call) and isinstance(decorator.func, ast.Attribute):
+        return decorator.func.attr in ROUTE_DECORATORS
+    if isinstance(decorator, ast.Attribute):
+        return decorator.attr in ROUTE_DECORATORS
+    return False
 
 
 def _is_auth(decorator: ast.AST) -> bool:
@@ -80,10 +84,7 @@ def detect(tree: ast.AST, source_text: str, filename: str) -> list[dict]:
                                         returns_pii = True
                                         pii_var = key.value
                                         break
-                        if any(c in ret_str for c in pii_classes) or any(
-                            p in ret_str.lower()
-                            for p in ("patient", "user_profile", "ssn")
-                        ):
+                        if any(c in ret_str for c in pii_classes):
                             returns_pii = True
                             pii_var = ret_str
                             break
