@@ -199,8 +199,8 @@ def _rel(path: str, repo_dir: str) -> str:
     abs_path = os.path.abspath(path)
     abs_repo = os.path.abspath(repo_dir)
     if abs_path.startswith(abs_repo + os.sep):
-        return abs_path[len(abs_repo) + 1 :]
-    return path
+        return abs_path[len(abs_repo) + 1 :].replace(os.sep, "/")
+    return path.replace(os.sep, "/")
 
 
 def _run_engines_parallel(
@@ -424,7 +424,9 @@ def analyze(
         abs_path = os.path.join(repo_dir, rel_path)
         if os.path.isfile(abs_path):
             try:
-                changed_file_texts[rel_path] = open(abs_path).read()
+                changed_file_texts[rel_path] = open(
+                    abs_path, encoding="utf-8", errors="ignore"
+                ).read()
             except OSError:
                 pass
 
@@ -667,7 +669,9 @@ def assess(
                 abs_path = os.path.join(repo_dir, rel_path)
                 if os.path.isfile(abs_path):
                     try:
-                        changed_file_texts[rel_path] = open(abs_path).read()
+                        changed_file_texts[rel_path] = open(
+                            abs_path, encoding="utf-8", errors="ignore"
+                        ).read()
                     except OSError:
                         pass
 
@@ -1697,6 +1701,7 @@ def main() -> int:
     parser.add_argument(
         "--adjudication-mode",
         default=os.environ.get("ADJUDICATION_MODE", "off"),
+        choices=["off", "advisory", "enforce"],
         help="LLM consensus adjudication mode (off, advisory, enforce)",
     )
     parser.add_argument(
@@ -1711,9 +1716,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--trivy",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=os.environ.get("TRIVY_ENABLED", "false").lower() == "true",
-        help="Enable Trivy scanning",
+        help="Enable Trivy scanning (--no-trivy to disable)",
     )
     parser.add_argument(
         "--trivy-image",
@@ -1722,15 +1727,15 @@ def main() -> int:
     )
     parser.add_argument(
         "--tfsec",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=os.environ.get("TFSEC_ENABLED", "false").lower() == "true",
-        help="Enable tfsec scanning",
+        help="Enable tfsec scanning (--no-tfsec to disable)",
     )
     parser.add_argument(
         "--gitleaks",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=os.environ.get("GITLEAKS_ENABLED", "false").lower() == "true",
-        help="Enable gitleaks secret detection",
+        help="Enable gitleaks secret detection (--no-gitleaks to disable)",
     )
     parser.add_argument(
         "--scanners-dir",
@@ -1845,9 +1850,11 @@ def main() -> int:
 
     try:
         threshold = float(args.confidence_threshold)
+        if not (0.0 <= threshold <= 1.0):
+            raise ValueError("out of range")
     except ValueError:
         print(
-            f"Error: CONFIDENCE_THRESHOLD='{args.confidence_threshold}' is not a valid float.",
+            f"Error: CONFIDENCE_THRESHOLD='{args.confidence_threshold}' must be a float in [0.0, 1.0].",
             file=sys.stderr,
         )
         return 2
@@ -1881,7 +1888,7 @@ def main() -> int:
     tfsec_enabled = args.tfsec
     gitleaks_enabled = args.gitleaks
 
-    precision_path = os.path.join(".audit-cache", "precision.json")
+    precision_path = os.path.join(workspace, ".audit-cache", "precision.json")
     precision_data: dict = {}
     if os.path.exists(precision_path):
         try:
@@ -1961,7 +1968,16 @@ def main() -> int:
 
     if scan_mode in ("diff", "both"):
         spinner.start("Computing git diff …")
-        diff_text = run_git_diff(workspace, args.base_ref)
+        try:
+            diff_text = run_git_diff(workspace, args.base_ref)
+        except Exception as exc:
+            spinner.stop("Git diff failed", color="red")
+            print(
+                f"Error: git diff failed — {exc}\n"
+                "  Tip: ensure fetch-depth: 0 in actions/checkout if running in CI.",
+                file=sys.stderr,
+            )
+            return 2
         changed = parse_unified_diff(diff_text)
         spinner.update(f"Filtering {len(changed)} changed file(s) …")
         scored = analyze(
@@ -1996,14 +2012,21 @@ def main() -> int:
             print_local_report(scored, threshold, weights)
 
         if pr_number and repo:
-            post_review(
-                comments,
-                summary,
-                repo=repo,
-                pr_number=pr_number,
-                token=token,
-                commit_sha=commit_sha,
-            )
+            try:
+                post_review(
+                    comments,
+                    summary,
+                    repo=repo,
+                    pr_number=pr_number,
+                    token=token,
+                    commit_sha=commit_sha,
+                )
+            except Exception as exc:
+                print(
+                    f"Warning: could not post PR review — {exc}\n"
+                    "  Compliance gate will still be applied.",
+                    file=sys.stderr,
+                )
         elif not repo:
             pass
         else:
