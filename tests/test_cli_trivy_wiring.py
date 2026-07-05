@@ -30,23 +30,34 @@ def test_assess_signature_accepts_trivy_params():
     assert sig.parameters["trivy_image"].default == ""
 
 
-def test_analyze_sync_path_calls_run_trivy_fs_when_enabled(tmp_path):
-    """When asyncio.run raises RuntimeError (nested event loop), sync fallback calls run_trivy_fs."""
+def test_analyze_trivy_engine_invoked_when_enabled(tmp_path):
+    """TrivyEngine.run_scan_async must be called in the parallel gather when trivy_enabled=True."""
     from audit_packs_action.cli import analyze
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        TrivyEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+    )
 
-    trivy_fs_called = []
+    trivy_called = []
 
-    def _mock_run_trivy_fs(target):
-        trivy_fs_called.append(target)
+    async def _mock_trivy(self, target, options):
+        trivy_called.append(target)
+        return _EMPTY_SARIF
+
+    async def _noop(self, *a, **kw):
         return _EMPTY_SARIF
 
     with (
-        patch("asyncio.run", side_effect=RuntimeError("nested asyncio.run")),
-        patch("audit_packs_action.cli.run_checkov", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_semgrep", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_ast_rules", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_fs", side_effect=_mock_run_trivy_fs),
-        patch("audit_packs_action.cli.run_trivy_image", return_value=_EMPTY_SARIF),
+        patch.object(CheckovEngine, "run_scan_async", _noop),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(TrivyEngine, "run_scan_async", _mock_trivy),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
     ):
         try:
             analyze(
@@ -60,26 +71,39 @@ def test_analyze_sync_path_calls_run_trivy_fs_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert trivy_fs_called, "run_trivy_fs was not called despite trivy_enabled=True"
+    assert (
+        trivy_called
+    ), "TrivyEngine.run_scan_async was not called despite trivy_enabled=True"
 
 
-def test_analyze_sync_path_skips_run_trivy_fs_when_disabled(tmp_path):
-    """run_trivy_fs must NOT be called when trivy_enabled=False (the default)."""
+def test_analyze_trivy_engine_not_invoked_when_disabled(tmp_path):
+    """TrivyEngine.run_scan_async must NOT be called when trivy_enabled=False (the default)."""
     from audit_packs_action.cli import analyze
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        TrivyEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+    )
 
-    trivy_fs_called = []
+    trivy_called = []
 
-    def _mock_run_trivy_fs(target):
-        trivy_fs_called.append(target)
+    async def _mock_trivy(self, target, options):
+        trivy_called.append(target)
+        return _EMPTY_SARIF
+
+    async def _noop(self, *a, **kw):
         return _EMPTY_SARIF
 
     with (
-        patch("asyncio.run", side_effect=RuntimeError("nested asyncio.run")),
-        patch("audit_packs_action.cli.run_checkov", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_semgrep", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_ast_rules", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_fs", side_effect=_mock_run_trivy_fs),
-        patch("audit_packs_action.cli.run_trivy_image", return_value=_EMPTY_SARIF),
+        patch.object(CheckovEngine, "run_scan_async", _noop),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(TrivyEngine, "run_scan_async", _mock_trivy),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
     ):
         try:
             analyze(
@@ -93,26 +117,39 @@ def test_analyze_sync_path_skips_run_trivy_fs_when_disabled(tmp_path):
         except Exception:
             pass
 
-    assert not trivy_fs_called, "run_trivy_fs was called despite trivy_enabled=False"
+    assert (
+        not trivy_called
+    ), "TrivyEngine.run_scan_async was called despite trivy_enabled=False"
 
 
-def test_assess_sync_path_calls_run_trivy_fs_when_enabled(tmp_path):
-    """When asyncio.run raises RuntimeError, assess() sync fallback calls run_trivy_fs."""
+def test_assess_trivy_engine_invoked_when_enabled(tmp_path):
+    """TrivyEngine.run_scan_async must be called in assess() parallel gather when trivy_enabled=True."""
     from audit_packs_action.cli import assess
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        TrivyEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+    )
 
-    trivy_fs_called = []
+    trivy_called = []
 
-    def _mock_run_trivy_fs(target):
-        trivy_fs_called.append(target)
+    async def _mock_trivy(self, target, options):
+        trivy_called.append(target)
+        return _EMPTY_SARIF
+
+    async def _noop(self, *a, **kw):
         return _EMPTY_SARIF
 
     with (
-        patch("asyncio.run", side_effect=RuntimeError("nested asyncio.run")),
-        patch("audit_packs_action.cli.run_checkov", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_semgrep", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_ast_rules", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_fs", side_effect=_mock_run_trivy_fs),
-        patch("audit_packs_action.cli.run_trivy_image", return_value=_EMPTY_SARIF),
+        patch.object(CheckovEngine, "run_scan_async", _noop),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(TrivyEngine, "run_scan_async", _mock_trivy),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
     ):
         try:
             assess(
@@ -121,6 +158,4 @@ def test_assess_sync_path_calls_run_trivy_fs_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert (
-        trivy_fs_called
-    ), "run_trivy_fs was not called in assess() despite trivy_enabled=True"
+    assert trivy_called, "TrivyEngine.run_scan_async was not called in assess() despite trivy_enabled=True"

@@ -23,15 +23,8 @@ from dataclasses import replace
 from audit_packs_ai.adjudicate import AdjudicationMode
 from audit_packs_core.models import SEVERITIES
 from audit_packs_action.engines import (
-    run_checkov,
-    run_semgrep,
     run_git_diff,
     read_codeql_sarif,
-    run_ast_rules,
-    run_trivy_fs,
-    run_trivy_image,
-    run_tfsec,
-    run_gitleaks,
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
@@ -374,10 +367,31 @@ def analyze(
             plugin_results,
         )
 
-    try:
-        import asyncio
+    import asyncio
 
-        coro = _run_scans_parallel()
+    try:
+        asyncio.get_running_loop()
+        _loop_running = True
+    except RuntimeError:
+        _loop_running = False
+
+    coro = _run_scans_parallel()
+    if _loop_running:
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
+            (
+                checkov_sarif,
+                semgrep_sarif,
+                codeql_sarif,
+                ast_sarif,
+                trivy_fs_sarif,
+                trivy_img_sarif,
+                tfsec_sarif,
+                gitleaks_sarif,
+                plugin_sarifs,
+            ) = _ex.submit(asyncio.run, coro).result()
+    else:
         (
             checkov_sarif,
             semgrep_sarif,
@@ -389,38 +403,6 @@ def analyze(
             gitleaks_sarif,
             plugin_sarifs,
         ) = asyncio.run(coro)
-    except RuntimeError:
-        try:
-            coro.close()
-        except AttributeError:
-            pass
-        checkov_sarif = run_checkov(repo_dir)
-        semgrep_sarif = run_semgrep(repo_dir, rules_path)
-        codeql_sarif = (
-            read_codeql_sarif(codeql_sarif_dir) if codeql_sarif_dir else {"runs": []}
-        )
-        ast_sarif = run_ast_rules(repo_dir, ast_rules_dir)
-        trivy_fs_sarif = run_trivy_fs(repo_dir) if trivy_enabled else {"runs": []}
-        trivy_img_sarif = (
-            run_trivy_image(trivy_image)
-            if (trivy_enabled and trivy_image)
-            else {"runs": []}
-        )
-        tfsec_sarif = run_tfsec(repo_dir) if tfsec_enabled else {"runs": []}
-        gitleaks_sarif = run_gitleaks(repo_dir) if gitleaks_enabled else {"runs": []}
-
-        from audit_packs_action.engines import load_plugins
-
-        plugins = load_plugins(scanners_dir)
-        plugin_sarifs = {}
-        for p in plugins:
-            plugin_sarifs[p.name] = p.run_scan(repo_dir, {})
-    except Exception:
-        try:
-            coro.close()
-        except AttributeError:
-            pass
-        raise
 
     # Run all registered detection agents for Phase 2
     from audit_packs_evidence.agents import build_agents
@@ -697,10 +679,30 @@ def assess(
 
         return c_sarif, s_sarif, a_sarif, t_fs, t_img, tf, gl, plugin_results
 
-    try:
-        import asyncio
+    import asyncio
 
-        coro = _run_scans_parallel_assess()
+    try:
+        asyncio.get_running_loop()
+        _loop_running = True
+    except RuntimeError:
+        _loop_running = False
+
+    coro = _run_scans_parallel_assess()
+    if _loop_running:
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
+            (
+                checkov_sarif,
+                semgrep_sarif,
+                ast_sarif,
+                trivy_fs_sarif,
+                trivy_img_sarif,
+                tfsec_sarif,
+                gitleaks_sarif,
+                plugin_sarifs,
+            ) = _ex.submit(asyncio.run, coro).result()
+    else:
         (
             checkov_sarif,
             semgrep_sarif,
@@ -711,35 +713,6 @@ def assess(
             gitleaks_sarif,
             plugin_sarifs,
         ) = asyncio.run(coro)
-    except RuntimeError:
-        try:
-            coro.close()
-        except AttributeError:
-            pass
-        checkov_sarif = run_checkov(repo_dir)
-        semgrep_sarif = run_semgrep(repo_dir, rules_path)
-        ast_sarif = run_ast_rules(repo_dir, ast_rules_dir)
-        trivy_fs_sarif = run_trivy_fs(repo_dir) if trivy_enabled else {"runs": []}
-        trivy_img_sarif = (
-            run_trivy_image(trivy_image)
-            if (trivy_enabled and trivy_image)
-            else {"runs": []}
-        )
-        tfsec_sarif = run_tfsec(repo_dir) if tfsec_enabled else {"runs": []}
-        gitleaks_sarif = run_gitleaks(repo_dir) if gitleaks_enabled else {"runs": []}
-
-        from audit_packs_action.engines import load_plugins
-
-        plugins = load_plugins(scanners_dir)
-        plugin_sarifs = {}
-        for p in plugins:
-            plugin_sarifs[p.name] = p.run_scan(repo_dir, {})
-    except Exception:
-        try:
-            coro.close()
-        except AttributeError:
-            pass
-        raise
 
     codeql_sarif = (
         read_codeql_sarif(codeql_sarif_dir) if codeql_sarif_dir else {"runs": []}

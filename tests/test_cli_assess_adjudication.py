@@ -65,22 +65,33 @@ _MOCK_SARIF = {
 
 
 def _patch_engines(codeql_sarif=None):
-    """Return a context manager that patches all engine calls."""
+    """Return a context manager that patches all engine calls via async engine methods."""
     from contextlib import ExitStack
     import contextlib
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+    )
+
+    async def _mock_checkov(self, target, options):
+        return _MOCK_SARIF
+
+    async def _noop(self, *a, **kw):
+        return {"runs": []}
 
     @contextlib.contextmanager
     def _ctx():
         with ExitStack() as stack:
             stack.enter_context(
-                patch("asyncio.run", side_effect=RuntimeError("force sync"))
+                patch.object(CheckovEngine, "run_scan_async", _mock_checkov)
             )
-            stack.enter_context(
-                patch("audit_packs_action.cli.run_checkov", return_value=_MOCK_SARIF)
-            )
-            stack.enter_context(
-                patch("audit_packs_action.cli.run_semgrep", return_value={"runs": []})
-            )
+            stack.enter_context(patch.object(SemgrepEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(ASTEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(TfsecEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(GitleaksEngine, "run_scan_async", _noop))
             if codeql_sarif is not None:
                 stack.enter_context(
                     patch(

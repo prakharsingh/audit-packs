@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from audit_packs_action.engines import EngineError
 
 from audit_packs_action.engines import GitleaksEngine, run_gitleaks
 from audit_packs_core.normalize import sarif_to_findings
@@ -108,7 +109,7 @@ def test_gitleaks_exit_code_126_raises():
 
     engine = GitleaksEngine()
     with patch("asyncio.create_subprocess_exec", side_effect=_bad):
-        with pytest.raises(RuntimeError, match="gitleaks exited with code 126"):
+        with pytest.raises(EngineError, match="gitleaks exited with code 126"):
             engine.run_scan("/tmp/target", {})
 
 

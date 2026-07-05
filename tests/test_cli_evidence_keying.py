@@ -66,10 +66,26 @@ def test_evidence_confidence_is_not_always_default():
         ]
     }
 
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+    )
+
+    async def _mock_checkov(self, target, options):
+        return mock_sarif
+
+    async def _noop(self, *a, **kw):
+        return {"runs": []}
+
     with (
-        patch("asyncio.run", side_effect=RuntimeError("force sync")),
-        patch("audit_packs_action.cli.run_checkov", return_value=mock_sarif),
-        patch("audit_packs_action.cli.run_semgrep", return_value={"runs": []}),
+        patch.object(CheckovEngine, "run_scan_async", _mock_checkov),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
         patch("audit_packs_action.cli.run_git_diff", return_value=""),
         patch("audit_packs_evidence.agents.build_agents", return_value=[]),
         patch(

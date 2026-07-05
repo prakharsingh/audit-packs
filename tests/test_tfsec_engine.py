@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from audit_packs_action.engines import EngineError
 
 from audit_packs_action.engines import TfsecEngine, run_tfsec
 from audit_packs_core.normalize import sarif_to_findings
@@ -103,7 +104,7 @@ def test_tfsec_exit_code_2_raises():
 
     engine = TfsecEngine()
     with patch("asyncio.create_subprocess_exec", side_effect=_bad):
-        with pytest.raises(RuntimeError, match="tfsec exited with code 2"):
+        with pytest.raises(EngineError, match="tfsec exited with code 2"):
             engine.run_scan("/tmp/target", {})
 
 

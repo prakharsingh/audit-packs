@@ -11,6 +11,10 @@ log = logging.getLogger(__name__)
 _DEFAULT_TIMEOUT = int(os.environ.get("SUBPROCESS_TIMEOUT", "300"))
 
 
+class EngineError(Exception):
+    """Raised when a scan engine fails (timeout, non-zero exit code, or spawn error)."""
+
+
 def _resolve_executable(name: str) -> str:
     import sys
     import shutil
@@ -40,9 +44,13 @@ class BaseEngine(ABC):
     def run_scan(self, target: str, options: dict) -> dict:
         """Synchronously execute the scan engine on the target and return a SARIF dict."""
         try:
-            return asyncio.run(self.run_scan_async(target, options))
+            asyncio.get_running_loop()
+            _has_loop = True
         except RuntimeError:
-            # Event loop already running fallback (e.g. under pytest or async wrapper)
+            _has_loop = False
+
+        if _has_loop:
+            # Event loop already running — offload to a thread (e.g. under pytest-asyncio)
             import concurrent.futures
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
@@ -50,6 +58,7 @@ class BaseEngine(ABC):
                     lambda: asyncio.run(self.run_scan_async(target, options))
                 )
                 return future.result()
+        return asyncio.run(self.run_scan_async(target, options))
 
 
 class CheckovEngine(BaseEngine):
@@ -81,7 +90,7 @@ class CheckovEngine(BaseEngine):
                         proc.kill()
                     except ProcessLookupError:
                         pass
-                    raise RuntimeError(
+                    raise EngineError(
                         f"checkov execution timed out after {_DEFAULT_TIMEOUT} seconds"
                     ) from exc
 
@@ -96,14 +105,14 @@ class CheckovEngine(BaseEngine):
                 )
                 return {"runs": []}
             except Exception as exc:
-                if not isinstance(exc, RuntimeError):
-                    raise RuntimeError(
+                if not isinstance(exc, EngineError):
+                    raise EngineError(
                         f"Failed to spawn checkov subprocess: {exc}"
                     ) from exc
                 raise
 
             if returncode is not None and returncode >= 2:
-                raise RuntimeError(
+                raise EngineError(
                     f"checkov exited with code {returncode}: {stderr.decode(errors='replace').strip()}"
                 )
 
@@ -165,7 +174,7 @@ class SemgrepEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                raise RuntimeError(
+                raise EngineError(
                     f"semgrep execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
 
@@ -180,10 +189,8 @@ class SemgrepEngine(BaseEngine):
             )
             return {"runs": []}
         except Exception as exc:
-            if not isinstance(exc, RuntimeError):
-                raise RuntimeError(
-                    f"Failed to spawn semgrep subprocess: {exc}"
-                ) from exc
+            if not isinstance(exc, EngineError):
+                raise EngineError(f"Failed to spawn semgrep subprocess: {exc}") from exc
             raise
 
         # Exit code 7 means semgrep found no rules to run (e.g. empty dir,
@@ -199,7 +206,7 @@ class SemgrepEngine(BaseEngine):
             return {"runs": []}
 
         if returncode is not None and returncode >= 2:
-            raise RuntimeError(
+            raise EngineError(
                 f"semgrep exited with code {returncode}: {stderr.decode(errors='replace').strip()}"
             )
 
@@ -252,25 +259,29 @@ async def run_git_diff_async(workspace: str, base_ref: str) -> str:
                 proc.kill()
             except ProcessLookupError:
                 pass
-            raise RuntimeError(
+            raise EngineError(
                 f"git diff execution timed out after {_DEFAULT_TIMEOUT} seconds"
             ) from exc
 
         if proc.returncode != 0:
-            raise RuntimeError(
+            raise EngineError(
                 f"git diff failed with code {proc.returncode}: {stderr.decode(errors='replace').strip()}"
             )
         return stdout.decode(errors="replace")
     except Exception as exc:
-        if not isinstance(exc, RuntimeError):
-            raise RuntimeError(f"Failed to run git diff: {exc}") from exc
+        if not isinstance(exc, EngineError):
+            raise EngineError(f"Failed to run git diff: {exc}") from exc
         raise
 
 
 def run_git_diff(workspace: str, base_ref: str) -> str:
     try:
-        return asyncio.run(run_git_diff_async(workspace, base_ref))
+        asyncio.get_running_loop()
+        _has_loop = True
     except RuntimeError:
+        _has_loop = False
+
+    if _has_loop:
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
@@ -278,6 +289,7 @@ def run_git_diff(workspace: str, base_ref: str) -> str:
                 lambda: asyncio.run(run_git_diff_async(workspace, base_ref))
             )
             return future.result()
+    return asyncio.run(run_git_diff_async(workspace, base_ref))
 
 
 def run_checkov(target_dir: str) -> dict:
@@ -448,11 +460,11 @@ class TrivyEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                raise RuntimeError(
+                raise EngineError(
                     f"trivy execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
             if proc.returncode is not None and proc.returncode >= 2:
-                raise RuntimeError(
+                raise EngineError(
                     f"trivy exited with code {proc.returncode}: "
                     f"{stderr.decode(errors='replace').strip()}"
                 )
@@ -507,11 +519,11 @@ class TfsecEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                raise RuntimeError(
+                raise EngineError(
                     f"tfsec execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
             if proc.returncode is not None and proc.returncode >= 2:
-                raise RuntimeError(
+                raise EngineError(
                     f"tfsec exited with code {proc.returncode}: "
                     f"{stderr.decode(errors='replace').strip()}"
                 )
@@ -566,11 +578,11 @@ class GitleaksEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                raise RuntimeError(
+                raise EngineError(
                     f"gitleaks execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
             if proc.returncode is not None and proc.returncode not in (0, 1):
-                raise RuntimeError(
+                raise EngineError(
                     f"gitleaks exited with code {proc.returncode}: "
                     f"{stderr.decode(errors='replace').strip()}"
                 )
@@ -644,7 +656,7 @@ class DeclarativeEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
-                raise RuntimeError(
+                raise EngineError(
                     f"Declarative engine {self.name} execution timed out after {self.timeout} seconds"
                 ) from exc
 
