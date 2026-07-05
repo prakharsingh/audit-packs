@@ -27,7 +27,7 @@ def test_external_path_always_allowed(tmp_path):
     policy = TrustPolicy(str(workspace))
     decision = policy.check("scanner_plugins", str(external))
     assert decision.allowed is True
-    assert "outside workspace" in decision.reason
+    assert "operator-supplied" in decision.reason
 
 
 def test_symlink_into_workspace_is_still_workspace_entry(tmp_path, monkeypatch):
@@ -59,6 +59,58 @@ def test_all_decisions_recorded(tmp_path, monkeypatch):
     policy.check("model_config", str(tmp_path / "audit-models.yaml"))
     assert len(policy.decisions) == 2
     assert all(isinstance(d, TrustDecision) for d in policy.decisions)
+
+
+def test_symlinked_workspace_ancestor_denied(tmp_path, monkeypatch):
+    """C1 regression: workspace with a symlinked ancestor must not fail-open.
+
+    When the workspace path itself contains a symlinked component (e.g. /tmp on
+    macOS resolves to /private/tmp), files genuinely inside the workspace were
+    previously classified as 'outside workspace → trusted' due to the
+    realpath/abspath asymmetry.  Verify they are denied without the opt-in.
+    """
+    monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
+    # Create a real dir and a symlink to it, simulating a symlinked workspace path.
+    real_ws = tmp_path / "real_ws"
+    real_ws.mkdir()
+    link_ws = tmp_path / "linked_ws"
+    link_ws.symlink_to(real_ws)  # link_ws → real_ws
+
+    # ast-rules lives inside the workspace (accessed via the symlink path)
+    ast_rules = link_ws / "ast-rules"
+    ast_rules.mkdir()
+
+    # Policy is constructed with the SYMLINKED path (as it would be from args.workspace)
+    policy = TrustPolicy(str(link_ws))
+    decision = policy.check("ast_rules", str(ast_rules))
+    assert decision.allowed is False, (
+        "ast-rules inside a symlinked workspace must be denied without opt-in; "
+        f"got: allowed={decision.allowed!r}, reason={decision.reason!r}"
+    )
+
+
+def test_narrowed_workspace_model_config_denied(tmp_path, monkeypatch):
+    """C2 regression: model-config inside the repo root is denied even when
+    workspace is narrowed to a subdirectory.
+
+    Before the fix, audit-models.yaml at the repo root with --workspace pointing
+    to a subdir was classified 'outside workspace → trusted' without opt-in.
+    """
+    monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    workspace = repo_root / "services" / "api"
+    workspace.mkdir(parents=True)
+    model_cfg = repo_root / "audit-models.yaml"
+    model_cfg.write_text("models: {}")
+
+    # Simulate main(): TrustPolicy(workspace, repo_root=cwd)
+    policy = TrustPolicy(str(workspace), repo_root=str(repo_root))
+    decision = policy.check("model_config", str(model_cfg))
+    assert decision.allowed is False, (
+        "audit-models.yaml inside the repo root must require opt-in even when "
+        f"workspace is narrowed; got: allowed={decision.allowed!r}, reason={decision.reason!r}"
+    )
 
 
 def test_action_package_reexports_core():

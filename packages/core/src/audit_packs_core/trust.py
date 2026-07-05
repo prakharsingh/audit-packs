@@ -37,8 +37,13 @@ def is_workspace_entry(path: str, workspace: str) -> bool:
     Unlike ``is_under``, this checks the PRE-realpath location. A repo-supplied
     symlink that points outside the workspace is still a workspace entry (its
     source is inside the repo) and must be treated as untrusted.
+
+    Security note: both operands are normalised with ``abspath`` (no symlink
+    resolution) so that a workspace path with a symlinked ancestor (e.g. macOS
+    ``/tmp`` → ``/private/tmp``) still correctly classifies its own children as
+    workspace entries. See ``is_under`` for the resolved-symlink variant.
     """
-    ws_abs = os.path.realpath(workspace)
+    ws_abs = os.path.abspath(workspace)
     pre_abs = os.path.abspath(path)
     return pre_abs == ws_abs or pre_abs.startswith(ws_abs + os.sep)
 
@@ -56,33 +61,50 @@ class TrustDecision:
 
 @dataclass
 class TrustPolicy:
-    """Single authority for repo-config trust decisions. Records every check."""
+    """Single authority for repo-config trust decisions. Records every check.
+
+    ``workspace`` is the compliance scope (may be a monorepo subdirectory).
+    ``repo_root`` is the broader repository checkout root; defaults to
+    ``workspace``.  Any file inside ``repo_root`` is considered repo-supplied
+    and therefore untrusted — the opt-in flag is required even when the file
+    sits outside the narrowed ``workspace``.  Files outside ``repo_root`` (e.g.
+    an absolute path the operator installed on their machine) are trusted
+    without the opt-in.
+    """
 
     workspace: str
+    repo_root: str | None = None
     decisions: list[TrustDecision] = field(default_factory=list)
+
+    def _effective_root(self) -> str:
+        return (
+            os.path.abspath(self.repo_root)
+            if self.repo_root is not None
+            else os.path.abspath(self.workspace)
+        )
 
     def check(self, surface: str, path: str) -> TrustDecision:
         if surface not in SURFACES:
             decision = TrustDecision(
                 surface, path, False, f"unknown surface {surface!r} — fail closed"
             )
-        elif not is_workspace_entry(path, self.workspace):
+        elif not is_workspace_entry(path, self._effective_root()):
             decision = TrustDecision(
-                surface, path, True, "outside workspace — operator-supplied"
+                surface, path, True, "outside repo root — operator-supplied"
             )
         elif repo_config_allowed():
             decision = TrustDecision(
                 surface,
                 path,
                 True,
-                "workspace-internal, AUDIT_ALLOW_REPO_CONFIG opt-in set",
+                "repo-supplied, AUDIT_ALLOW_REPO_CONFIG opt-in set",
             )
         else:
             decision = TrustDecision(
                 surface,
                 path,
                 False,
-                "workspace-internal and AUDIT_ALLOW_REPO_CONFIG not set — pass --allow-repo-config to enable",
+                "repo-supplied and AUDIT_ALLOW_REPO_CONFIG not set — pass --allow-repo-config to enable",
             )
         self.decisions.append(decision)
         return decision

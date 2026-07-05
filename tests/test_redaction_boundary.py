@@ -14,14 +14,16 @@ from audit_packs_ai.confidence import (
 PACKS = str(pathlib.Path(__file__).parent.parent / "packs")
 
 
-def _scored(engine: str, evidence: str) -> ScoredFinding:
+def _scored(
+    engine: str, evidence: str, message: str = "m", rationale: str = ""
+) -> ScoredFinding:
     f = Finding(
         check_id="c1",
         engine=engine,
         file="a.py",
         line=3,
         severity="high",
-        message="m",
+        message=message,
         evidence=evidence,
     )
     cf = ControlFinding(
@@ -34,7 +36,7 @@ def _scored(engine: str, evidence: str) -> ScoredFinding:
         challenger_argument="",
         consensus_score=1.0,
         model_consensus=1.0,
-        rationale="",
+        rationale=rationale,
     )
     comps = ScoreComponents(1.0, 1.0, 1.0, 0.8, 0.8, 0.5)
     return ScoredFinding(
@@ -72,6 +74,32 @@ def test_sinks_receive_preredacted_text_and_do_not_mask_again():
     comments = build_comments(scored)
     assert "AKIAIOSFODNN7EXAMPLE" not in comments[0]["body"]
     assert "fingerprint" in comments[0]["body"]
+
+
+def test_boundary_redacts_message_containing_secret():
+    """C3: finding.message is also redacted — scanners echo secrets in message."""
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    scored = [_scored("semgrep", evidence="clean", message=f"Hardcoded key {secret}")]
+    out = redact_scored_findings(scored)
+    msg = out[0].result.control_finding.finding.message
+    assert secret not in msg, f"Secret leaked through message field: {msg!r}"
+
+
+def test_boundary_redacts_rationale_containing_secret():
+    """C3: result.rationale is redacted — the LLM generates it from raw evidence."""
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    scored = [
+        _scored(
+            "semgrep",
+            evidence="clean",
+            rationale=f"The AWS key {secret} is hardcoded at line 5",
+        )
+    ]
+    out = redact_scored_findings(scored)
+    rationale = out[0].result.rationale
+    assert secret not in rationale, (
+        f"Secret leaked through rationale field: {rationale!r}"
+    )
 
 
 def test_compute_coverage_redacts_findings_evidence():

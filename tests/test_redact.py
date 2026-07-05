@@ -61,6 +61,57 @@ def test_mask_evidence_alias_still_works():
     assert mask_evidence("semgrep", "verify=False") == "verify=False"
 
 
+def test_github_token_scrubbed():
+    """C4: GitHub PATs (ghp_, gho_, ghs_, ghu_, github_pat_) must be redacted."""
+    for prefix in ("ghp_", "gho_", "ghs_", "ghu_", "github_pat_"):
+        token = f"{prefix}abcdefghij1234567890"
+        out = redact_evidence("semgrep", f"token: {token}")
+        assert token not in out, f"GitHub token with prefix {prefix!r} leaked"
+
+
+def test_slack_token_scrubbed():
+    """C4: Slack API tokens (xoxb-) must be redacted."""
+    out = redact_evidence("semgrep", "slack_token = xoxb-1234-5678-ABCDEFGHIJKLMN")
+    assert "xoxb-1234" not in out
+
+
+def test_google_api_key_scrubbed():
+    """C4: Google API keys (AIza…35 chars) must be redacted."""
+    key = "AIzaSyD-1234567890abcdefghijklmnopqrstu"
+    out = redact_evidence("trivy", f"GOOGLE_API_KEY={key}")
+    assert key not in out
+
+
+def test_stripe_key_scrubbed():
+    """C4: Stripe live/test keys must be redacted."""
+    for kind in ("live", "test"):
+        key = f"sk_{kind}_abcdefghijklmnopqrstuvwx"
+        out = redact_evidence("semgrep", f"stripe_key = {key!r}")
+        assert key not in out, f"Stripe {kind!r} key leaked"
+
+
+def test_jwt_scrubbed():
+    """C4: Bare JWTs (no 'bearer' prefix) must be redacted."""
+    jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+    out = redact_evidence("semgrep", f"token={jwt}")
+    assert jwt not in out
+
+
+def test_url_credential_with_slash_in_password_scrubbed():
+    """C4: URL passwords containing '/' (e.g. path separators) must be scrubbed."""
+    url = "mongodb://user:p/w0rd@db.internal/app"
+    out = redact_evidence("trivy", url)
+    # The password segment 'p/w0rd' must be gone
+    assert "p/w0rd" not in out
+
+
+def test_unquoted_assignment_scrubbed():
+    """C4: Unquoted password assignments (YAML/env format) must be redacted."""
+    evidence = "DATABASE_PASSWORD=supersecret123"
+    out = redact_evidence("semgrep", evidence)
+    assert "supersecret123" not in out
+
+
 def test_env_config_widens_masked_engines(monkeypatch):
     monkeypatch.setenv("AUDIT_REDACT_ENGINES", "my-scanner, other-scanner")
     from audit_packs_core.redact import apply_engine_config, redact_evidence

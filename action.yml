@@ -116,7 +116,7 @@ inputs:
     default: "false"
 
   redact-engines:
-    description: "Comma-separated list of scanner engines whose raw output should be redacted before LLM adjudication."
+    description: "Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines unless you also set allow-repo-config=false (the default)."
     required: false
     default: ""
 

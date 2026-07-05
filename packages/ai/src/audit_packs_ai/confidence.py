@@ -77,17 +77,35 @@ def apply_confidence_gate(
 
 
 def redact_scored_findings(scored: list[ScoredFinding]) -> list[ScoredFinding]:
-    """The redaction chokepoint: every finding's evidence is redacted exactly once,
-    after gating and before ANY sink. Sinks must not redact individually."""
+    """The redaction chokepoint: evidence, message, and rationale are all redacted
+    exactly once, after gating and before ANY sink. Sinks must not redact individually.
+
+    ``finding.message`` is redacted because scanners occasionally echo the matched
+    secret in the message field.  ``result.rationale`` is redacted because the LLM
+    produces it from raw (pre-redaction) evidence and may repeat the secret verbatim.
+    """
     out = []
     for sf in scored:
         cf = sf.result.control_finding
         f = cf.finding
-        redacted = redact_evidence(f.engine, f.evidence)
-        if redacted != f.evidence:
-            f2 = replace(f, evidence=redacted)
+        engine = f.engine
+
+        red_evidence = redact_evidence(engine, f.evidence)
+        red_message = redact_evidence(engine, f.message) if f.message else f.message
+        red_rationale = (
+            redact_evidence(engine, sf.result.rationale)
+            if sf.result.rationale
+            else sf.result.rationale
+        )
+
+        finding_changed = red_evidence != f.evidence or red_message != f.message
+        if finding_changed:
+            f2 = replace(f, evidence=red_evidence, message=red_message)
             cf2 = replace(cf, finding=f2)
-            result2 = replace(sf.result, control_finding=cf2)
+            result2 = replace(sf.result, control_finding=cf2, rationale=red_rationale)
+            sf = replace(sf, result=result2)
+        elif red_rationale != sf.result.rationale:
+            result2 = replace(sf.result, rationale=red_rationale)
             sf = replace(sf, result=result2)
         out.append(sf)
     return out

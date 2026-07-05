@@ -38,7 +38,7 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
-from audit_packs_core.trust import TrustPolicy
+from audit_packs_core.trust import TrustPolicy, repo_config_allowed
 
 import logging
 
@@ -1785,8 +1785,7 @@ def main() -> int:
     parser.add_argument(
         "--allow-repo-config",
         action="store_true",
-        default=os.environ.get("AUDIT_ALLOW_REPO_CONFIG", "").strip().lower()
-        in ("1", "true", "yes", "on"),
+        default=repo_config_allowed(),
         help=(
             "Trust repo-supplied config: ast-rules/, scanner plugins, and "
             "audit-models.yaml base_url/api_key_env. The scanned repo is "
@@ -1831,7 +1830,9 @@ def main() -> int:
     workspace = args.workspace
     _apply_allow_repo_config_flag(args.allow_repo_config)
     apply_engine_config()
-    trust_policy = TrustPolicy(workspace)
+    # repo_root = process cwd (the checkout root); files anywhere inside it are
+    # repo-supplied even when --workspace narrows to a subdirectory.
+    trust_policy = TrustPolicy(workspace, repo_root=os.path.abspath("."))
     scanners_dir = _resolve_scanners_dir(
         args.scanners_dir, workspace, policy=trust_policy
     )
