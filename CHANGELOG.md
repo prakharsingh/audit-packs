@@ -1,6 +1,450 @@
 # CHANGELOG
 
 
+## v0.5.8 (2026-07-05)
+
+### Bug Fixes
+
+- Correct --out-dir flag in PSR build_command (was --outdir)
+  ([`4550c43`](https://github.com/prakharsingh/audit-packs/commit/4550c433c893748558c5178e188a7b8a13ba6e88))
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+- Hardening, correctness, and doc accuracy (49 commits)
+  ([#18](https://github.com/prakharsingh/audit-packs/pull/18),
+  [`3f22e88`](https://github.com/prakharsingh/audit-packs/commit/3f22e882fa8691d3862087d2b34c7cf50fd42035))
+
+* chore: untrack agent file(s) + add to .gitignore | ANTIGRAVITY.md
+
+* docs: add Part 3 feature backlog for later brainstorming
+
+* chore: add pytest and pytest-timeout to dev deps
+
+* feat: add repo-config trust gate helper
+
+* fix: block repo-supplied AST rules and scanner plugins unless AUDIT_ALLOW_REPO_CONFIG opt-in
+
+* fix: redact detected secrets in gitleaks output and all report sinks
+
+* fix: sanitize tar extraction and framework install path in pack_install
+
+* fix: gate repo-supplied base_url/api_key_env; fence untrusted content in prompts
+
+* fix: use execFile + workspace-trust gate in VS Code extension
+
+* fix: version all workspace packages in lockstep; track uv.lock; stop silent PyPI skip
+
+* fix: populate GitHub Action outputs via GITHUB_OUTPUT; fix action.yml output declarations
+
+* fix: trigger extension publish on release completion; sync version; pin ovsx; harden
+
+* fix: pin actions to SHAs, drop misleading OIDC perm, add concurrency, harden workflows
+
+* fix: pin checkov/semgrep, use versioned trivy release, reorder Dockerfile layers
+
+* fix: mark controls with zero mapped checks NOT_APPLICABLE instead of PASS
+
+* fix: guard iter_controls against missing crosswalk pack
+
+* fix: make OSCAL assessment-results schema-conformant (start + observations)
+
+* fix: include line, evidence, and model in adjudication cache key
+
+* fix: strip code fences before JSON parse for anthropic/ollama; add json_object format to ollama
+
+* fix: update cache test to use _cache_key() after key format change
+
+* fix: thread model_config into adjudication cache load/save so model changes invalidate
+
+_load_cache / _save_cache previously called _cache_key(cf) without forwarding model_config, so
+  model_fp was always "" at runtime — a stale adjudication result survived a model-config change.
+  Now both helpers accept model_config and pass it through; adjudicate() forwards its resolved
+  config to both call sites.
+
+Updated test_cache_hit_skips_llm_calls to key with the same config used at adjudication time. Added
+  test_cache_miss_when_model_changes to exercise the production path directly (_save_cache /
+  _load_cache with mismatched configs).
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+* fix: gate extension publish on real main releases, not every workflow_run
+
+workflow_run fires for any completed Release run including PR-triggered ones (skipped jobs still
+  conclude 'success'). Added branches:[main] to the trigger and tightened the job if-guard to
+  require event=push + head_branch=main so only genuine on-main releases trigger the publish.
+  workflow_dispatch bypass preserved for manual re-publish.
+
+* fix: neutralize fence-delimiter injection and filename newlines in adjudication prompts
+
+_fence() now sanitizes the body before wrapping: any line matching
+  /^\s*-+\s*(BEGIN|END)\s+UNTRUSTED/i is prefixed with '[sanitized]' so an attacker cannot embed a
+  matching delimiter to close the fence early and inject instructions that skew the confidence
+  score.
+
+_finding_context() now strips newlines from f.file (POSIX filenames can contain \n, which would
+  inject a new prompt field outside any fence) and from f.message for the same reason.
+
+Added tests: test_fence_neutralizes_embedded_delimiter, test_file_path_newlines_stripped.
+
+* fix: clear medium-severity review findings (R.4/R.5/R.6/R.7)
+
+R.4 — Mask evidence at the CLI console sink: cli.py:1197 now calls mask_evidence(f.engine,
+  f.evidence) — the last unmasked evidence sink. Closes the defense-in-depth gap for future gitleaks
+  edge cases.
+
+R.5 — Fix Dockerfile ai→action install order: packages/ai is now installed before packages/action so
+  the local copy satisfies action's audit-packs-ai dependency. Prevents PyPI round-trip on first
+  release and offline builds.
+
+R.6 — Only emit GITHUB_OUTPUT keys for artifacts actually produced: the _write_github_output call
+  now gates each key on the emit_oscal / emit_coverage / emit_sarif flags so consumers don't receive
+  dangling paths when an artifact type is disabled.
+
+R.7 — Add NOT_APPLICABLE to markdown and CLI coverage summaries: both _coverage_md and
+  print_local_coverage_matrix now include an n/a bucket so pass + fail + manual + n/a == total
+  (matching the HTML renderer).
+
+* chore: clear low-severity review findings (symlink boundary, py floor, oscal, warnings)
+
+Symlink trust boundary: add is_workspace_entry() to trust.py that checks the pre-realpath location
+  so a repo symlink pointing outside the workspace is still classified as workspace-supplied
+  (untrusted). _resolve_ast_rules_dir and _resolve_scanners_dir now use is_workspace_entry instead
+  of is_under. Added two tests to test_trust.py exercising the symlink edge case.
+
+Python floor: bump requires-python to >=3.11.4 in all packages so tarfile.extractall(filter='data')
+  (added in 3.11.4) doesn't raise a TypeError on 3.11.0-3.11.3 with a misleading error message.
+
+OSCAL: omit related-observations key for manual findings (empty [] fails strict validators) rather
+  than emitting an empty array.
+
+iter_controls: warn to stderr when the primary pack is missing (mirrors the existing warning for
+  missing crosswalk packs), instead of silently returning [].
+
+adjudicate.py: add comment linking the inline AUDIT_ALLOW_REPO_CONFIG check to
+  trust.repo_config_allowed() and documenting the accepted provider/model risk.
+
+* fix: correct FedRAMP cipher and HIPAA wildcard regexes (word boundaries + array form)
+
+FedRAMP FEDRAMP-001: - Added \b word boundaries so 'description', 'password', and other words
+  containing 'des' as a substring no longer trigger the rule. - Moved '3des' before 'des' in the
+  alternation so the longer token wins. - Normalised ssl_v3/tls_v1 patterns to ssl_?v?3 /
+  tls_?v?1(_1)? to match common variant spellings (ssl3, sslv3, tls1, tlsv1, etc.).
+
+HIPAA HIPAA-002: - Fixed typo \bresourced\b (matched the word "resourced", not "resource"). - Added
+  array-bracket support: now matches "Resource": ["*"] and resources = ["*"] in addition to the
+  bare-string forms. - Removed the overly broad 'resource\s+.*\*' fallback that caused false
+  positives on any Terraform resource block whose file contained a *.
+
+Added 9 tests covering true-positive and false-positive cases for both rules.
+
+* fix: distinguish EngineError from asyncio RuntimeError to stop silent double-runs
+
+Introduces EngineError(Exception) in engines.py; all engine timeout/exit-code failures now raise it
+  instead of RuntimeError. The event-loop condition is detected proactively via
+  asyncio.get_running_loop() before calling asyncio.run(), so EngineError can never be mistaken for
+  a nested-loop signal and trigger the (now removed) sequential fallback.
+
+* fix: run scanners once in both-mode instead of twice
+
+Extracts _run_engines_parallel() as a module-level function that both analyze() and assess() call.
+  In both-mode, main() calls it once and passes the result as precomputed_sarif to both functions,
+  eliminating the double engine invocation. Adds precomputed_sarif=None parameter to both functions
+  so callers can supply pre-run results.
+
+* fix: renumber compliance packs to correct editions and fix AST placements
+
+D.1: Renumber PCI-DSS to v4.0 (Req-3.4→3.5.1, Req-4.1→4.2.1, Req-6.4→6.2.4) D.2: Renumber ISO 27001
+  to 2022 Annex A, consolidating duplicates (10 → 7 controls) D.3: Realign SOC 2
+  CC6.4/CC6.6/CC6.7/A1.1 titles and mappings to AICPA 2017 TSC D.4: Add SI-10 (input validation),
+  move AST-002 (SQLi) from AC-3 to SI-10, move AST-004 from SC-8 to AC-3, add AST-001 to SC-8
+  (in-transit detection), move pii-variable-name from SC-28 to SC-13
+
+* fix: reduce false positives across Semgrep rules
+
+- no-tls-verify: remove urllib3.disable_warnings and ssl.create_default_context false positive
+  patterns; keep only ssl._create_unverified_context - hardcoded-credential: accept single-quoted
+  strings; add placeholder exclusions (CHANGE_ME/PLACEHOLDER/your_/example_/test_/dummy_) -
+  missing-audit-log: extend pattern-not to cover $LOG.$METHOD() where $LOG matches log/logger/audit
+  variable names, not just logging.$METHOD() - weak-cipher: add usedforsecurity=False exemption; add
+  SHA1, 3DES, Blowfish, and ECB mode coverage
+
+* fix: replace substring heuristics in AST rules with anchored matching
+
+- logging-pii: drop 'user'/'patient'/'customer' name substrings as PII proxies; only vars whose type
+  is a detected PII class are flagged - public-endpoint-pii: anchor route detection to attribute
+  calls (app.get/bp.post etc.) instead of bare substring match; drop 'patient'/'user_profile'/'ssn'
+  fallback - unmasked-pii-sink: check keyword args at sink call sites in addition to positional -
+  db-user-input: add session.execute/engine.execute; detect '+' concat SQLi; tighten param-name
+  check to exact 'request'/'user_input' instead of substring - all rules: word-boundary short PII
+  tokens (\bssn\b, \bdob\b, \bcvv\b)
+
+* docs: generate README control matrix from pack YAML (fixes drift)
+
+Add scripts/generate_control_matrix.py which reads all pack YAML files and regenerates the
+  MATRIX_START/MATRIX_END block in README.md. The regenerated matrix now includes previously-missing
+  trivy, gitleaks, tfsec, and AST mappings (e.g. gitleaks rules under IA-5, AVD-AWS-* under SC-8,
+  AST-001/003 under SC-28/AU-3). ISO 27001 block updated to 2022 Annex A IDs; PCI-DSS block updated
+  to v4.0 requirement numbers.
+
+* docs: fix stale version/rule/AST references in README and SETUP
+
+- Update all @v1 action references to @v0.5.6 (v1 tag doesn't exist yet) - Fix ast-rules input
+  description: it is live, not reserved for Phase 2 - Update control matrix description to list all
+  engines (trivy/tfsec/gitleaks) - Fix SETUP.md: replace LaTeX $\ge$ with Unicode ≥
+
+* fix: repair knowledge-graph generator paths for the packages/ layout
+
+- Derive ROOT from Path(__file__).parent.parent instead of hardcoded path - Glob
+  packages/*/src/**/*.py instead of non-existent src/audit_packs/ - Write output to
+  docs/code_knowledge_graph.md (was ~/.gemini/...) - Handle ast.AsyncFunctionDef alongside
+  FunctionDef - Fix internal import prefix to match audit_packs_* package names - Fix relative
+  import resolution per-package src root - Regenerated docs/code_knowledge_graph.md with 21 modules
+  discovered
+
+* fix: engine robustness — warn on JSON errors, reap zombies, validate declarative config (E.1)
+
+- Log warning before every silent {"runs": []} return on JSONDecodeError (checkov, semgrep, trivy,
+  tfsec, gitleaks, declarative engine) - Add await proc.wait() after proc.kill() in all timeout
+  handlers to prevent zombie processes - Add start_new_session=True to all create_subprocess_exec
+  calls so timed-out child process groups can be cleaned up - DeclarativeEngine.__init__ now
+  validates that 'id' and 'executable' are present; raises ValueError with a clear message otherwise
+  - DeclarativeEngine.run_scan_async now checks proc.returncode >= 2 and raises EngineError (was
+  silently returning empty SARIF)
+
+* fix: CLI correctness — UTF-8 reads, path sep, arg validation, precision cache (E.2)
+
+- open(abs_path) → open(abs_path, encoding="utf-8", errors="ignore") at both changed-file read sites
+  in analyze() and assess() - _rel() normalizes path separators with .replace(os.sep, "/") so diff
+  keys match on Windows - --adjudication-mode now has choices=["off","advisory","enforce"] so
+  argparse rejects invalid values immediately - --confidence-threshold now range-checks [0.0, 1.0]
+  with a clear error - Precision cache anchored to workspace: os.path.join(workspace,
+  ".audit-cache", ...) - --trivy/--tfsec/--gitleaks use BooleanOptionalAction to allow --no-*
+  overrides - run_git_diff wrapped in try/except with a "fetch-depth: 0" hint on failure -
+  post_review wrapped in try/except; error is a warning, gate still applies
+
+* fix: AI adjudication robustness — key check, retry, timeout, score clamp (E.3)
+
+- _call_with_retry now only retries transient errors (timeouts, 429, 5xx); ImportError, ValueError,
+  and JSONDecodeError propagate immediately - Fail fast on missing API key env vars (after
+  confirming the package is installed) so operators get a clear error instead of 3 retry cycles -
+  Round-2 ThreadPoolExecutor no longer uses a context manager — uses executor.shutdown(wait=False,
+  cancel_futures=True) on TimeoutError so timed-out threads don't block the rest of the pipeline -
+  Confidence scores clamped to [0.0, 1.0] with min/max on all reads - Provider validation now runs
+  AFTER env-var overrides so env-set providers are also validated (e.g. DETECTOR_PROVIDER=bad-value
+  is caught) - Install hint: 'audit-packs[ai]' → 'audit-packs-ai[ai]' (correct package) - Update
+  tests: set dummy API key env vars for mocked provider tests
+
+* fix: improve detector-agent accuracy (E.4)
+
+- GDPRAgent GDPR-002: handle ast.AnnAssign targets alongside ast.Assign so typed annotations on PII
+  fields are detected - SOC2Agent SOC2-002: check (ast.FunctionDef, ast.AsyncFunctionDef) so async
+  write paths without audit logging are flagged - SOC2Agent SOC2-001: require full path segment
+  match for deploy/release directories instead of substring, avoiding false positives on names like
+  'my_deployment_utils.py' - DataFlowAgent: cap flows per file at 50 and deduplicate by
+  (source_type, sink_type) pair to prevent cartesian explosion - Nist80053Agent package.json check:
+  use re.search for proper x-wildcard detection instead of 'x' in str which false-positives on
+  package names like 'axios' and 'express' - evidence.py fetch_pr_context: add per_page=5 query
+  param to commits API call; guard against empty commit messages with (splitlines() or [''])[0]
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+* fix: keep last two segments in semgrep rule-ID normalization; warn on collisions (E.5)
+
+Previously _normalize_rule_id for semgrep kept only the last dot-separated segment, causing rules
+  like 'python.rules.no-tls-verify' and 'go.rules.no-tls-verify' to collapse to the same
+  'no-tls-verify', silently dropping one finding or mis-attributing confidence scores. Now keeps the
+  last two segments so distinct sub-namespaced rules remain distinguishable. Also adds a log.warning
+  when two different raw IDs normalize to the same check_id within a single SARIF run so collisions
+  are visible.
+
+* chore: clear low-severity code cleanups (F.1)
+
+- report.py: drop unused commit_sha param from build_comments - report.py: derive SARIF driver
+  version from importlib.metadata instead of hardcoded "1.0.0" - cli.py: remove dead 'elif not repo:
+  pass' branch - cli.py: deduplicate build_summary_comment import (was imported twice) - models.py:
+  severity_rank returns 0 for unknown severity instead of raising ValueError
+
+* chore: repo hygiene — gitignore artifacts, fix pre-commit pytest hook (F.2)
+
+- .gitignore: add audit-packs.sarif, oscal.json, coverage.md, coverage.html, *.vsix so generated
+  scan artifacts are never committed - .pre-commit-config.yaml: change pre-push pytest entry from
+  .venv/bin/pytest to uv run pytest so it works regardless of venv path
+
+* ci: add ruff lint/format and tsc type checks to PR job (F.3)
+
+Adds three steps to the 'test' CI job: - ruff check: fails on lint violations - ruff format --check:
+  fails if files would be reformatted - npm ci + npm run compile (tsc): fails on TypeScript type
+  errors in the VS Code extension
+
+These gates run on every push/PR and catch regressions before they reach the release job.
+
+* fix: three post-review defects in PII detection, evidence pagination, and JSON parsing
+
+- ast-rules: replace \b word-boundary anchors for ssn/dob/cvv with lookbehind/lookahead on [a-z0-9]
+  so underscore-prefixed field names (patient_ssn, user_dob, card_cvv) are correctly matched while
+  true mid-word substrings (lesson, doberman, cvvx) remain excluded. Applied identically to
+  unmasked-pii-sink.py, logging-pii.py, and public-endpoint-pii.py.
+
+- evidence.py: fetch up to 100 commits (per_page=100) and take the last 5 with [-5:]. GitHub's
+  list-commits endpoint is oldest-first, so per_page=5 was returning the 5 oldest subjects,
+  contradicting the docstring and weakening evidence_confidence file-reference scoring.
+
+- adjudicate.py: wrap the openai/openai-compatible JSON parse with _clean_json_text so fence-wrapped
+  responses from compatible endpoints (vLLM, LiteLLM) don't produce a non-retryable JSONDecodeError.
+  The sibling ollama/anthropic/google branches already applied this strip.
+
+* ci: maintain floating v0 tag after each semantic-release
+
+Add a workflow step that force-moves the floating v0 tag to the release commit after
+  python-semantic-release publishes. Per-release tags (v0.5.6 etc.) are created by PSR; this step
+  adds the major-tag convention that GitHub Actions @v0 refs require.
+
+Bootstrap: run `git tag -f v0 v0.5.6 && git push -f origin v0` once before the next release so @v0
+  resolves immediately.
+
+* docs: document AUDIT_ALLOW_REPO_CONFIG trust gate in README
+
+Add a note to the ast-rules input row clarifying that rules inside the scanned repo are silently
+  ignored unless AUDIT_ALLOW_REPO_CONFIG=true. Add a new 'Trusting repo-supplied configuration'
+  subsection after the Inputs table documenting all three things the flag controls: repo AST rule
+  dirs, scanner plugin dirs, and base_url/api_key_env in a repo audit-models.yaml.
+
+* docs: standardize GitHub Action ref to floating @v0
+
+Replace all @v1 and @v0.5.6 pins with @v0 (the floating major tag) across: - docs/SETUP.md (setup
+  guide quickstart) - docs/ONBOARDING.md (running the action locally example) -
+  examples/workflows/*.yml (all seven example workflow files) -
+  packages/action/src/audit_packs_action/cli.py (--init wizard output)
+
+* docs: correct flat pack paths to dir-based layout
+
+CONTRIBUTING.md and examples/README.md told users to create packs/<framework-id>.yaml, but
+  packs.py:_pack_path enforces the directory layout packs/<framework-id>/controls.yaml.
+
+- CONTRIBUTING.md: fix scaffold path and update the YAML example to match the real schema
+  (schema_version, framework key instead of id, consistent with ONBOARDING.md:294-307) -
+  CONTRIBUTING.md: fix three stale file:// links to agents.py, test_packs.py, and nist-800-53.yaml
+  that hardcoded a machine-specific absolute path; update nist-800-53.yaml link to its current dir
+  layout - examples/README.md: fix org-policy.yaml copy target
+
+* docs: note Workspace Trust requirement in VS Code extension README
+
+extension.ts:58 silently skips scans when the workspace is not trusted (vscode.workspace.isTrusted),
+  but the README gave no explanation. A user opening an untrusted folder would see nothing happen
+  with no indication why.
+
+Add a callout under Features explaining that Workspace Trust is required and that scans are skipped
+  in untrusted workspaces (a security measure since .vscode/settings.json feeds scan parameters).
+
+* fix: correct env var names for adversarial/judge model overrides in action
+
+action.yml was setting ADVERSARIAL_MODEL and JUDGE_MODEL from the adversarial-model and judge-model
+  inputs, but adjudicate.py reads CHALLENGER_MODEL and CONSENSUS_MODEL (matching the role names in
+  _ROLE_DEFAULTS). The two inputs had no effect.
+
+Fix action.yml to set CHALLENGER_MODEL and CONSENSUS_MODEL. The user-facing input names
+  (adversarial-model, judge-model) are intentionally kept for backward compatibility; their
+  descriptions now correctly name the underlying roles (challenger, consensus).
+
+Also update README.md inputs table to reflect the corrected env vars.
+
+* fix: skip API key env check when base_url is set (custom/local endpoints)
+
+The hard-fail guard at adjudicate.py rejected calls when api_key_env was configured but the variable
+  was absent from the environment, even for custom base_url endpoints (Ollama, vLLM, mock servers)
+  that don't require a cloud API key. Scope the check to cloud-only paths (no base_url).
+
+* chore: tighten uv.lock python floor to >=3.11.4
+
+* ci: use --frozen instead of --locked for uv sync
+
+--locked re-resolves the lockfile on the CI runner and fails when the Linux x86_64 resolver produces
+  a slightly different resolution graph than the macOS arm64 lockfile that is committed. --frozen
+  installs from the committed lockfile as-is, which is the correct CI behaviour.
+
+* ci: add ruff to dev deps and fix all formatting violations
+
+ruff was added to the CI lint/format steps but was never declared as a dev dependency, so it wasn't
+  installed in CI. Add ruff>=0.4.8 to the dev dependency group and run ruff format + ruff check
+  --fix across the codebase to clear the accumulated formatting drift.
+
+* style: reformat tests with ruff 0.15.20; update pre-commit pin to match
+
+The pre-commit ruff-format hook was pinned to v0.4.8 while CI uses ruff 0.15.20 (from the new dev
+  dependency). The formatter output changed between these versions, causing CI format checks to
+  fail. Update the pre-commit pin to v0.15.20 and reformat all affected test files so local hooks
+  and CI agree.
+
+---------
+
+Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+- Install uv in PSR container so semantic release build succeeds
+  ([#19](https://github.com/prakharsingh/audit-packs/pull/19),
+  [`8d5065c`](https://github.com/prakharsingh/audit-packs/commit/8d5065c942b6beb7cd32a5ee42879ad28715f270))
+
+* fix: install uv in PSR container before building; add --out-dir to workflow build
+
+The PSR Docker container has Python + pip but not uv. The build_command changed from 'python -m
+  build' to 'uv build' in b6efee3 without accounting for this — uv: command not found (exit 127)
+  aborted every release since.
+
+Fix: prepend 'pip install uv &&' so uv is available inside the PSR container. Also add --out-dir
+  dist to the workflow's separate build step so both paths write to the same dist/ directory;
+  skip-existing on the pypi-publish step prevents duplicate-upload errors.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+* chore: update uv.lock for 0.5.7 version bump
+
+---------
+
+Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Documentation
+
+- Correct doc accuracy, standardize @v0 ref, fix broken env vars
+  ([#17](https://github.com/prakharsingh/audit-packs/pull/17),
+  [`d075501`](https://github.com/prakharsingh/audit-packs/commit/d075501b9c7bc183e89e7fb77e43e4ab80be93d4))
+
+* docs: correct docs accuracy, standardize @v0 ref, fix env vars
+
+Seven correctness fixes found during a full cross-check of six user-facing docs against the current
+  codebase:
+
+- chore: remove ANTIGRAVITY.md (replaced by CLAUDE.md adapter) - ci(release): add floating v0 tag
+  step so @v0 refs resolve - docs(README): document AUDIT_ALLOW_REPO_CONFIG trust gate; the
+  ast-rules input silently ignores repo-supplied rules unless opt-in is set - docs(README, SETUP,
+  ONBOARDING, examples/workflows, cli.py): standardize all action refs to floating @v0 (was a mix of
+  @v1 and @v0.5.6, neither of which resolved) - docs(CONTRIBUTING, examples): fix pack path
+  flat->dir layout (packs/<id>.yaml -> packs/<id>/controls.yaml) and stale file:// links -
+  docs(vscode README): add Workspace Trust callout; extension silently skips scans in untrusted
+  workspaces with no user-visible explanation - fix(action, README): correct env var names for
+  adversarial/judge model overrides (ADVERSARIAL_MODEL/JUDGE_MODEL ->
+  CHALLENGER_MODEL/CONSENSUS_MODEL); the old names were never read by adjudicate.py so those inputs
+  had no effect - docs(ONBOARDING): fix title, add Nist80053Agent/NoOpAgent to agent list, update
+  I/O module count (four -> five, add cli.py), correct pack validation claim (title/schema_version
+  not required by load_pack)
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+* fix: install uv in PSR container before building; add --out-dir to workflow build
+
+The PSR Docker container has Python + pip but not uv. The build_command changed from 'python -m
+  build' to 'uv build' in b6efee3 without accounting for this — uv: command not found (exit 127)
+  aborted every release since.
+
+Fix: prepend 'pip install uv &&' so uv is available inside the PSR container. Also add --out-dir
+  dist to the workflow's separate build step so both paths write to the same dist/ directory;
+  skip-existing on the pypi-publish step prevents duplicate-upload errors.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+
 ## v0.5.7 (2026-06-28)
 
 ### Bug Fixes

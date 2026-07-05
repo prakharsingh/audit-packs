@@ -1,6 +1,6 @@
 [project]
 name = "audit-packs-evidence"
-version = "0.5.6"
+version = "0.5.8"
 description = "Evidence enrichment and detection agents for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
