@@ -41,7 +41,7 @@ version_toml = [
 ]
 commit_parser = "conventional"
 allow_zero_version = true
-build_command = "pip install build && uv build --all-packages --outdir dist"
+build_command = "pip install uv && uv build --all-packages --outdir dist"
 
 [tool.semantic_release.changelog]
 exclude_commit_patterns = []
