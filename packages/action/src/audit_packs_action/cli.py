@@ -943,7 +943,7 @@ jobs:
           fetch-depth: 0 # Required for diff-based scan
 
       - name: Run Compliance Scan
-        uses: prakharsingh/audit-packs@v1
+        uses: prakharsingh/audit-packs@v0
         with:
           frameworks: {frameworks_input}
           fail-on: high

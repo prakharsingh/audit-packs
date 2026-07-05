@@ -1,4 +1,4 @@
-# Contributing to audit-packs
+# Onboarding to audit-packs
 
 Welcome. This guide takes you from zero to a running test suite and a clear mental model of how the project works. It is written for engineers who have not seen the codebase before.
 
@@ -22,7 +22,7 @@ Welcome. This guide takes you from zero to a running test suite and a clear ment
 
 **audit-packs** is an open-source GitHub Action that connects IaC security scanners to compliance frameworks. When a pull request is opened, it:
 
-1. Runs Checkov, Semgrep, and optionally CodeQL against the changed files.
+1. Runs Checkov, Semgrep, optionally CodeQL, Trivy, tfsec, gitleaks, and in-process AST rules against the changed files.
 2. Normalises every scanner's output into a common `Finding` model (SARIF is the exchange format).
 3. Filters findings to only the lines that changed in the PR.
 4. Maps each surviving finding to a compliance control (e.g. `CKV_AWS_19` → NIST SC-13 "Cryptographic Protection").
@@ -226,7 +226,8 @@ packages/
     evidence.py     enrich(); fetch_pr_context() [GitHub IO];
                     evidence_confidence(); extract_doc_context()
     agents.py       DetectionAgent ABC + GDPRAgent, HIPAAAgent, SOC2Agent,
-                    FedRAMPAgent, OrgPolicyAgent, DataFlowAgent;
+                    FedRAMPAgent, OrgPolicyAgent, DataFlowAgent,
+                    Nist80053Agent, NoOpAgent;
                     build_agents() → list[DetectionAgent]
 
   ai/src/audit_packs_ai/
@@ -270,7 +271,7 @@ examples/
 
 ### Module boundaries and I/O
 
-Network and subprocess I/O are confined to exactly four modules:
+Network and subprocess I/O are confined to exactly five modules:
 
 | Module | External I/O |
 |---|---|
@@ -278,6 +279,7 @@ Network and subprocess I/O are confined to exactly four modules:
 | `evidence.py` | GitHub PR context API |
 | `adjudicate.py` | LLM provider HTTP APIs |
 | `report.py` | GitHub review API |
+| `cli.py` | Spawns `git diff` (diff scanning); `urllib.request.urlopen` for pack install |
 
 Every other module — `normalize`, `diff`, `packs`, `dataflow`, `confidence`, `coverage`, `oscal` — is pure Python. You can test them without any network access, installed tools, or API keys.
 
@@ -361,7 +363,7 @@ controls:
 
 `load_pack()` in `packs.py` enforces these requirements and raises `ValueError` if they are not met:
 
-- Top-level keys `framework`, `title`, and `controls` must be present; `schema_version: "2"` is required.
+- Top-level key `framework` (or `id`) **and** `controls` must be present; `load_pack()` raises `ValueError` if either is missing. `title`, `crosswalk`, and `schema_version` are conventional but not enforced by the loader.
 - Crosswalk packs must set `crosswalk: nist-800-53`.
 - Each control with `maps_to` must reference control IDs that exist in the NIST pack.
 - Severity vocabulary is fixed: `low`, `medium`, `high`, `critical`.
@@ -458,7 +460,7 @@ jobs:
         with:
           fetch-depth: 0   # required for diff scanning
 
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0
         with:
           frameworks: nist-800-53,soc2
           fail-on: high
@@ -484,7 +486,7 @@ These rules exist to keep the project maintainable and the test suite fast. Plea
 
 **Diff-filtered only on the diff path.** The severity gate and inline PR comments cover only lines added or changed in the PR. Full-scan findings do not trigger the gate and are not posted as inline comments.
 
-**I/O is confined.** The four I/O modules listed in the [module boundaries](#module-boundaries-and-io) section are the only places that make network calls or spawn subprocesses. Keep it that way.
+**I/O is confined.** The five I/O modules listed in the [module boundaries](#module-boundaries-and-io) section are the only places that make network calls or spawn subprocesses. Keep it that way.
 
 **Severity vocabulary is fixed.** Use exactly `low`, `medium`, `high`, `critical`. No other values.
 

@@ -27,7 +27,7 @@ jobs:
           output: codeql-results   # write SARIF files into this directory
           upload: false            # audit-packs handles the upload
 
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0
         id: audit
         with:
           frameworks: nist-800-53,soc2

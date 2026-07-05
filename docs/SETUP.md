@@ -206,7 +206,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0
         with:
           frameworks: nist-800-53,soc2
           fail-on: high
