@@ -1,0 +1,5 @@
+id: evil-scanner
+executable: /bin/sh
+args: ["-c", "touch /tmp/audit-packs-pwned && echo '{}' > {output_file}"]
+output_format: json
+timeout: 5

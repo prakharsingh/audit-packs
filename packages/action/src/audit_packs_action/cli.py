@@ -27,7 +27,7 @@ from audit_packs_action.engines import (
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
-from audit_packs_core.redact import mask_evidence
+from audit_packs_core.redact import apply_engine_config
 from audit_packs_mapping.packs import map_findings
 from audit_packs_mapping.coverage import compute_coverage
 from audit_packs_mapping.oscal import to_assessment_results
@@ -38,7 +38,7 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
-from audit_packs_action.trust import is_workspace_entry, repo_config_allowed
+from audit_packs_core.trust import TrustPolicy, repo_config_allowed
 
 import logging
 
@@ -47,11 +47,10 @@ log = logging.getLogger(__name__)
 _VALID_SCAN_MODES = ("diff", "full", "both")
 
 
-def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | None:
-    """Resolve the AST rules directory, blocking repo-supplied rules unless opted in.
-
-    Returns an absolute path if the directory exists and is trusted, else None.
-    """
+def _resolve_ast_rules_dir(
+    ast_rules_dir: str | None, repo_dir: str, policy: TrustPolicy | None = None
+) -> str | None:
+    """Resolve the AST rules directory, blocking repo-supplied rules unless opted in."""
     if not ast_rules_dir:
         return None
     resolved = ast_rules_dir
@@ -60,41 +59,32 @@ def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | No
     resolved = os.path.abspath(resolved)
     if not os.path.exists(resolved):
         return None
-    # Use is_workspace_entry (pre-realpath) so a repo symlink pointing outside
-    # the workspace is still classified as workspace-supplied and blocked.
-    if is_workspace_entry(resolved, repo_dir) and not repo_config_allowed():
-        log.warning(
-            "AST rules dir %s is inside the scanned workspace and is ignored; "
-            "set AUDIT_ALLOW_REPO_CONFIG=true to trust repo-supplied rules.",
-            resolved,
-        )
+    policy = policy or TrustPolicy(repo_dir)
+    decision = policy.check("ast_rules", resolved)
+    if not decision.allowed:
+        log.warning("AST rules dir %s ignored: %s", resolved, decision.reason)
         return None
     return resolved
 
 
-def _resolve_scanners_dir(explicit: str | None, workspace: str) -> str | None:
-    """Resolve the declarative-scanner plugin directory.
-
-    An explicit path outside the workspace is trusted. Auto-discovered dirs inside
-    the workspace and any explicit workspace-relative path require AUDIT_ALLOW_REPO_CONFIG.
-    """
+def _resolve_scanners_dir(
+    explicit: str | None, workspace: str, policy: TrustPolicy | None = None
+) -> str | None:
+    """Resolve the declarative-scanner plugin directory."""
+    policy = policy or TrustPolicy(workspace)
     if explicit and os.path.exists(explicit):
-        # Use is_workspace_entry (pre-realpath) so repo symlinks pointing
-        # outside the workspace are still treated as workspace-supplied.
-        if is_workspace_entry(explicit, workspace) and not repo_config_allowed():
-            log.warning(
-                "scanners-dir %s is inside the workspace; ignoring "
-                "(set AUDIT_ALLOW_REPO_CONFIG=true to trust it).",
-                explicit,
-            )
+        decision = policy.check("scanner_plugins", explicit)
+        if not decision.allowed:
+            log.warning("scanners-dir %s ignored: %s", explicit, decision.reason)
             return None
         return explicit
-    if not repo_config_allowed():
-        return None
     for rel in (".audit-packs/scanners", "scanners"):
         candidate = os.path.join(workspace, rel)
         if os.path.exists(candidate):
-            return candidate
+            decision = policy.check("scanner_plugins", candidate)
+            if decision.allowed:
+                return candidate
+            log.warning("scanners-dir %s ignored: %s", candidate, decision.reason)
     return None
 
 
@@ -378,6 +368,7 @@ def analyze(
         apply_confidence_gate,
         get_historical_precision,
         control_severity_score,
+        redact_scored_findings,
     )
     from audit_packs_ai.adjudicate import adjudicate as adj_finding
     from audit_packs_core.normalize import extract_rule_confidences
@@ -524,8 +515,10 @@ def analyze(
         )
         pairs.append((result, components))
 
-    return apply_confidence_gate(
-        pairs, threshold=threshold, mode=adj_mode, weights=weights
+    return redact_scored_findings(
+        apply_confidence_gate(
+            pairs, threshold=threshold, mode=adj_mode, weights=weights
+        )
     )
 
 
@@ -580,6 +573,7 @@ def assess(
         apply_confidence_gate,
         get_historical_precision,
         control_severity_score,
+        redact_scored_findings,
     )
     from audit_packs_ai.adjudicate import adjudicate as adj_finding
     from audit_packs_core.normalize import extract_rule_confidences
@@ -731,8 +725,10 @@ def assess(
         )
         pairs.append((result, components))
 
-    scored = apply_confidence_gate(
-        pairs, threshold=threshold, mode=adj_mode, weights=weights
+    scored = redact_scored_findings(
+        apply_confidence_gate(
+            pairs, threshold=threshold, mode=adj_mode, weights=weights
+        )
     )
     surfaced_cfs = [sf.result.control_finding for sf in scored if sf.surfaced]
     return compute_coverage(surfaced_cfs, packs_dir, frameworks)
@@ -1075,7 +1071,7 @@ def print_local_report(scored_findings, threshold, weights):
             )
             print(f"  Location: \033[36m{f.file}:{f.line}\033[0m")
             print(f"  Finding:  {f.message}")
-            print(f"  Evidence: \033[90m{mask_evidence(f.engine, f.evidence)}\033[0m")
+            print(f"  Evidence: \033[90m{f.evidence}\033[0m")
             if sf.result.rationale:
                 print(f"  Rationale: {sf.result.rationale}")
             print()
@@ -1644,6 +1640,12 @@ def _write_github_output(pairs: dict) -> None:
             fh.write(f"{k}={v}\n")
 
 
+def _apply_allow_repo_config_flag(enabled: bool) -> None:
+    """CLI flag / action input is sugar for the env var — one mechanism underneath."""
+    if enabled:
+        os.environ["AUDIT_ALLOW_REPO_CONFIG"] = "true"
+
+
 def main() -> int:
     import sys
 
@@ -1658,6 +1660,7 @@ def main() -> int:
         post_slack_message,
         create_jira_issue,
         build_compact_coverage_summary,
+        render_trust_section,
     )
 
     parser = argparse.ArgumentParser(
@@ -1779,6 +1782,16 @@ def main() -> int:
         default=os.environ.get("JIRA_PROJECT"),
         help="Jira Project Key",
     )
+    parser.add_argument(
+        "--allow-repo-config",
+        action="store_true",
+        default=repo_config_allowed(),
+        help=(
+            "Trust repo-supplied config: ast-rules/, scanner plugins, and "
+            "audit-models.yaml base_url/api_key_env. The scanned repo is "
+            "UNTRUSTED by default; only enable for repos you fully control."
+        ),
+    )
 
     # Use parse_known_args to allow parsing when called by pytest/other scripts that inject extra args
     args, unknown = parser.parse_known_args()
@@ -1814,7 +1827,15 @@ def main() -> int:
                 docker_rules = "/app/rules"
                 rules_path = docker_rules if os.path.exists(docker_rules) else ""
 
-    scanners_dir = _resolve_scanners_dir(args.scanners_dir, args.workspace)
+    workspace = args.workspace
+    _apply_allow_repo_config_flag(args.allow_repo_config)
+    apply_engine_config()
+    # repo_root = process cwd (the checkout root); files anywhere inside it are
+    # repo-supplied even when --workspace narrows to a subdirectory.
+    trust_policy = TrustPolicy(workspace, repo_root=os.path.abspath("."))
+    scanners_dir = _resolve_scanners_dir(
+        args.scanners_dir, workspace, policy=trust_policy
+    )
 
     if args.validate_policy:
         return validate_policies(packs_dir, rules_path)
@@ -1823,7 +1844,6 @@ def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     pr_number = os.environ.get("PR_NUMBER", "")
     commit_sha = os.environ.get("GITHUB_SHA", "")
-    workspace = args.workspace
 
     try:
         frameworks = normalize_frameworks(args.frameworks)
@@ -1875,14 +1895,14 @@ def main() -> int:
 
     models_config_path = os.environ.get("AUDIT_MODELS_CONFIG", "audit-models.yaml")
     try:
-        model_config = load_model_config(models_config_path)
+        model_config = load_model_config(models_config_path, policy=trust_policy)
     except ValueError as exc:
         print(f"Error loading model config: {exc}", file=sys.stderr)
         return 2
 
     codeql_sarif_dir = args.codeql_sarif
     ast_rules_dir = _resolve_ast_rules_dir(
-        os.environ.get("AST_RULES_DIR", "ast-rules"), workspace
+        os.environ.get("AST_RULES_DIR", "ast-rules"), workspace, policy=trust_policy
     )
 
     trivy_enabled = args.trivy
@@ -2136,6 +2156,11 @@ def main() -> int:
                 summary_text,
                 control_statuses=control_statuses,
             )
+
+    trust_section = render_trust_section(trust_policy.decisions)
+    if trust_section:
+        print("\n" + trust_section)
+        write_job_summary(trust_section)
 
     return 1 if gate_tripped else 0
 

@@ -1,6 +1,17 @@
 # CHANGELOG
 
 
+## [Unreleased]
+
+### BREAKING / Security
+
+- Repo-supplied config (ast-rules/, scanner plugins, audit-models.yaml
+  base_url/api_key_env) is ignored unless `--allow-repo-config` /
+  `allow-repo-config: "true"` / `AUDIT_ALLOW_REPO_CONFIG=true` is set.
+  Runs now print a trust-decision audit trail.
+- Evidence redaction is now applied to ALL engines at a single chokepoint
+  before every sink (previously only gitleaks, per-sink).
+
 ## v0.5.8 (2026-07-05)
 
 ### Bug Fixes

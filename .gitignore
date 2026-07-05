@@ -26,7 +26,9 @@ node_modules/
 .claude/
 .gemini/
 .superpowers/
-docs/superpowers/
+docs/**/plans
+docs/**/specs
+docs/**/enhancements
 AGENTS.md
 gemini.md
 CLAUDE.md

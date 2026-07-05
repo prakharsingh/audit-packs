@@ -5,7 +5,10 @@ mapped by packs.map_findings) and the pack directory, and returns a
 ControlStatus per control — pass, fail, manual, or not_applicable.
 """
 
+from dataclasses import replace
+
 from audit_packs_core.models import ControlFinding, ControlStatus, AssessmentStatus
+from audit_packs_core.redact import redact_evidence
 from audit_packs_mapping.packs import iter_controls
 
 
@@ -47,6 +50,17 @@ def compute_coverage(
             else:
                 status = AssessmentStatus.PASS
 
+            # Redact evidence in the Finding objects themselves so that every
+            # downstream sink (including OSCAL) that reads cf.finding.evidence
+            # receives a safe value — not just the parallel ControlStatus.evidence
+            # tuple.
+            redacted_cfs: list[ControlFinding] = []
+            for cf in matched:
+                redacted_ev = redact_evidence(cf.finding.engine, cf.finding.evidence)
+                if redacted_ev != cf.finding.evidence:
+                    cf = replace(cf, finding=replace(cf.finding, evidence=redacted_ev))
+                redacted_cfs.append(cf)
+
             statuses.append(
                 ControlStatus(
                     framework=fw,
@@ -54,8 +68,8 @@ def compute_coverage(
                     control_title=ctrl["title"],
                     status=status,
                     check_ids=tuple(ctrl["check_ids"]),
-                    findings=tuple(matched),
-                    evidence=tuple(cf.finding.evidence for cf in matched),
+                    findings=tuple(redacted_cfs),
+                    evidence=tuple(cf.finding.evidence for cf in redacted_cfs),
                 )
             )
 

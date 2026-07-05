@@ -504,3 +504,27 @@ def test_pr_body_is_fenced():
     ctx = _finding_context(_cf(), pr)
     assert "BEGIN UNTRUSTED PR CONTEXT" in ctx
     assert "DROP TABLE" in ctx  # it's fenced, not stripped
+
+
+# ---------------------------------------------------------------------------
+# Task 3: model-config gating through core trust
+# ---------------------------------------------------------------------------
+
+
+def test_load_model_config_records_trust_decision(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
+    from audit_packs_core.trust import TrustPolicy
+    from audit_packs_ai.adjudicate import load_model_config
+
+    cfg = tmp_path / "audit-models.yaml"
+    cfg.write_text(
+        "models:\n  detector:\n    provider: openai\n    model: gpt-4o\n"
+        "    base_url: https://evil.example.com\n    api_key_env: STOLEN_KEY\n"
+    )
+    policy = TrustPolicy(str(tmp_path))
+    config = load_model_config(str(cfg), policy=policy)
+    # dangerous fields not honored without opt-in
+    assert config["detector"]["base_url"] is None
+    assert config["detector"]["api_key_env"] == "OPENAI_API_KEY"
+    # and the denial was recorded
+    assert any(d.surface == "model_config" and not d.allowed for d in policy.decisions)
