@@ -4,7 +4,7 @@ version = "0.5.6"
 description = "AI verification and confidence scoring for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"
 dependencies = [
     "audit-packs-core>=0.5.6",
     "audit-packs-mapping>=0.5.6",

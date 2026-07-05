@@ -46,7 +46,7 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
-from audit_packs_action.trust import is_under, repo_config_allowed
+from audit_packs_action.trust import is_workspace_entry, repo_config_allowed
 
 import logging
 
@@ -68,7 +68,9 @@ def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | No
     resolved = os.path.abspath(resolved)
     if not os.path.exists(resolved):
         return None
-    if is_under(resolved, repo_dir) and not repo_config_allowed():
+    # Use is_workspace_entry (pre-realpath) so a repo symlink pointing outside
+    # the workspace is still classified as workspace-supplied and blocked.
+    if is_workspace_entry(resolved, repo_dir) and not repo_config_allowed():
         log.warning(
             "AST rules dir %s is inside the scanned workspace and is ignored; "
             "set AUDIT_ALLOW_REPO_CONFIG=true to trust repo-supplied rules.",
@@ -85,7 +87,9 @@ def _resolve_scanners_dir(explicit: str | None, workspace: str) -> str | None:
     the workspace and any explicit workspace-relative path require AUDIT_ALLOW_REPO_CONFIG.
     """
     if explicit and os.path.exists(explicit):
-        if is_under(explicit, workspace) and not repo_config_allowed():
+        # Use is_workspace_entry (pre-realpath) so repo symlinks pointing
+        # outside the workspace are still treated as workspace-supplied.
+        if is_workspace_entry(explicit, workspace) and not repo_config_allowed():
             log.warning(
                 "scanners-dir %s is inside the workspace; ignoring "
                 "(set AUDIT_ALLOW_REPO_CONFIG=true to trust it).",

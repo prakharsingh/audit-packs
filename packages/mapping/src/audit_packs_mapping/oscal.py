@@ -142,7 +142,8 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
                             "reason": "manual-evidence-required",
                         },
                     },
-                    "related-observations": [],
+                    # related-observations omitted for manual controls (no automated
+                    # observation to reference); emitting [] fails strict validators.
                 }
             )
 

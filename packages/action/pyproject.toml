@@ -4,7 +4,7 @@ version = "0.5.6"
 description = "GitHub Action that maps IaC security findings to compliance framework controls and posts evidence-backed inline PR review comments. Supports Checkov, Semgrep, CodeQL, Trivy, tfsec, and gitleaks."
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"
 keywords = [
     "compliance", "security", "nist-800-53", "soc2", "gdpr", "hipaa", "iso27001",
     "pci-dss", "fedramp", "checkov", "semgrep", "codeql", "trivy", "tfsec", "gitleaks",

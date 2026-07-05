@@ -61,6 +61,12 @@ def iter_controls(packs_dir: str, framework: str) -> list[dict]:
     """Return every control in *framework* with its resolved check_ids."""
     pack = load_pack(_pack_path(packs_dir, framework))
     if pack is None:
+        import sys
+
+        print(
+            f"\n⚠️  pack '{framework}' not found in '{packs_dir}' — skipping.",
+            file=sys.stderr,
+        )
         return []
     crosswalk_id = pack.get("crosswalk")
 

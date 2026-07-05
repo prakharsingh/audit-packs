@@ -72,6 +72,12 @@ def load_model_config(config_path: str = "audit-models.yaml") -> dict:
         # base_url and api_key_env can be used to exfiltrate credentials or redirect
         # API calls to an attacker-controlled endpoint.  Only honour them when the
         # operator has explicitly opted in via AUDIT_ALLOW_REPO_CONFIG.
+        # NOTE: This replicates the same check as audit_packs_action.trust.repo_config_allowed()
+        # using the same truthy set.  A cross-package import is avoided to keep the
+        # ai package independent of the action package.  Accepted risk: `provider` and
+        # `model` keys are always honoured (no exfil path); only `base_url`/`api_key_env`
+        # are gated, and both are cleared by default so switching `provider` alone does
+        # not select a different credential.
         allow_repo = os.environ.get("AUDIT_ALLOW_REPO_CONFIG", "").strip().lower() in {
             "1",
             "true",
