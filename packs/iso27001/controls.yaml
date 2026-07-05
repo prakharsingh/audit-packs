@@ -3,56 +3,41 @@ framework: iso27001
 title: ISO/IEC 27001:2022 (Information Security Management)
 crosswalk: nist-800-53
 controls:
-- id: A.9.4.1
+- id: A.8.3
   title: Information Access Restriction
   maps_to:
   - AC-3
   - AC-6
   evidence_requirements: []
-- id: A.10.1.1
-  title: Policy on Use of Cryptographic Controls
-  maps_to:
-  - SC-13
-  evidence_requirements: []
-- id: A.10.1.2
-  title: Key Management
-  maps_to:
-  - SC-13
-  evidence_requirements: []
-- id: A.12.4.1
-  title: Event Logging
+- id: A.8.15
+  title: Logging
   maps_to:
   - AU-2
   evidence_requirements: []
-- id: A.12.4.3
-  title: Administrator and Operator Logs
-  maps_to:
-  - AU-2
-  evidence_requirements: []
-- id: A.13.1.1
-  title: Network Controls
+- id: A.8.20
+  title: Networks Security
   maps_to:
   - SC-7
   evidence_requirements: []
-- id: A.13.1.3
-  title: Segregation in Networks
+- id: A.8.22
+  title: Segregation of Networks
   maps_to:
   - SC-7
   evidence_requirements: []
-- id: A.13.2.1
-  title: Information Transfer Policies
+- id: A.5.14
+  title: Information Transfer
   maps_to:
   - SC-8
   evidence_requirements: []
-- id: A.14.1.2
-  title: Securing Application Services
-  maps_to:
-  - SC-8
-  - SC-13
-  evidence_requirements: []
-- id: A.18.1.5
-  title: Regulation of Cryptographic Controls
+- id: A.8.24
+  title: Use of Cryptography
   maps_to:
   - SC-13
   - SC-28
+  evidence_requirements: []
+- id: A.8.26
+  title: Application Security Requirements
+  maps_to:
+  - SC-8
+  - SC-13
   evidence_requirements: []
