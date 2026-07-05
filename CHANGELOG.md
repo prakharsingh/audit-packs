@@ -1,6 +1,102 @@
 # CHANGELOG
 
 
+## v0.6.1 (2026-07-05)
+
+### Bug Fixes
+
+- Post-merge followups — code review fixes, redaction hardening, secret scan fix
+  ([#21](https://github.com/prakharsingh/audit-packs/pull/21),
+  [`128c9aa`](https://github.com/prakharsingh/audit-packs/commit/128c9aa6211956020242213f6d2333d0055e3dd7))
+
+* docs: add design specs for trust framework, feedback flywheel, baseline, and multi-language rules
+
+Four approved brainstorming specs from docs/enhancements/2026-07-05-feature-backlog.md (items 1-3,
+  4, 6, 9).
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+* docs: add implementation plans for the four approved feature specs
+
+Execution order: trust-framework → baseline-suppression → feedback-flywheel (consumes fingerprint +
+  suppression store from baseline) → multi-language-rules (independent, parallelizable).
+
+* docs(trust): apply reality-check fixes to trust framework plan
+
+- Task 9: fix _fence wrong arity (_fence("EVIDENCE", payload)), add UNTRUSTED delimiter assertion,
+  update note with real 2-arg signature - Task 7: add cli.py:1078 console sink and cli.py:30 import
+  to strip list; note SARIF is evidence-free (no change needed) - Task 4: add ordering constraint —
+  hoist workspace derivation before cli.py:1817 scanners call; add analyze()/assess() re-resolution
+  nuance - Task 4: fix action.yml inputs: citation (line 8, not 126-151) - Task 6: correct
+  url-credential regex note (masks user+password, host preserved) - Task 7: note _SECRET_ENGINES
+  intentional frozenset→set change
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+* feat(redact): pattern-based redact_evidence with fail-closed scrubbing
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+* docs(trust): document trust model, opt-in flag, and always-on redaction
+
+* fix(redact): redact ControlFinding evidence in compute_coverage; plug OSCAL raw-evidence leak
+
+On the adjudication-OFF path, ControlStatus.findings held raw (un-redacted) ControlFinding objects.
+  The OSCAL sink reads cf.finding.evidence directly from cs.findings, so raw secrets reached
+  oscal.json.
+
+Fix: in compute_coverage(), deep-copy each matched ControlFinding with dataclasses.replace(),
+  writing the redact_evidence() result back into Finding.evidence before the ControlFinding is
+  stored in ControlStatus.findings. The parallel ControlStatus.evidence tuple is now derived from
+  the already-redacted findings rather than calling redact_evidence() a second time.
+
+Also update the stale "raw evidence strings" comment on ControlStatus.evidence to reflect that
+  evidence is redacted before it reaches this structure.
+
+Add test_compute_coverage_redacts_findings_evidence() to tests/test_redaction_boundary.py — the
+  adversarial test that would have caught this regression: asserts no raw AWS key survives in
+  cs.findings after compute_coverage(). 370 tests pass, 0 failures.
+
+* chore: untrack docs/plans, docs/specs, docs/enhancements via .gitignore
+
+These directories contain local planning artefacts (implementation plans, design specs, feature
+  backlog) that should not be version-controlled. Updated .gitignore to ignore docs/**/plans,
+  docs/**/specs, and docs/**/enhancements; removed already-tracked files with git rm --cached.
+
+* fix(review): 8 code-review fixes + move control mapping matrix to docs
+
+Security fixes: - coverage.py: redact finding.message alongside evidence so OSCAL and SARIF outputs
+  never leak matched secrets (gitleaks tokens, AWS keys) - agents.py: replace undefined `line`
+  variable with "" in Cargo.toml and pyproject.toml wildcard-dep fallback — eliminates NameError
+
+Functional fixes: - cli.py: fix init_wizard template role names adversarial/judge →
+  challenger/consensus to match _ROLE_DEFAULTS in adjudicate.py - cli.py: thread trust_policy into
+  analyze() and assess() so orphan TrustPolicy decisions appear in the trust audit trail - cli.py:
+  use _TRUTHY set for TRIVY_ENABLED, TFSEC_ENABLED, GITLEAKS_ENABLED, EMIT_OSCAL, EMIT_COVERAGE,
+  EMIT_SARIF — values like "1" and "yes" no longer silently disable engines
+
+Test reliability: - test_redact.py: autouse fixture restores _SECRET_ENGINES after each test to
+  prevent cross-test pollution
+
+Efficiency: - trust.py: pre-compute and cache _effective_root() in __post_init__
+
+Docs / tooling: - README.md: move Detailed Control Mapping Matrix to docs/CONTROL_MAPPING_MATRIX.md;
+  replace with backlink - generate_control_matrix.py: repoint write target to new doc; add ../
+  prefix to rule links so they resolve from docs/; fix --stdout help text
+
+* test(redact): avoid GitHub secret-scanning false positive in test fixture
+
+Replace ghp_abcdefghij1234567890 with ghp_XXXXXXXXXXXXXXXXXXXX — same length, same prefix, exercises
+  the same regex, but uses a repeated 'X' body that cannot be mistaken for a real token by secret
+  scanners.
+
+* style: ruff-format post cherry-pick
+
+---------
+
+Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+
 ## v0.6.0 (2026-07-05)
 
 ### Chores
@@ -117,6 +213,7 @@ These directories contain local planning artefacts (implementation plans, design
 ---------
 
 Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
 
 ## v0.5.8 (2026-07-05)
 
