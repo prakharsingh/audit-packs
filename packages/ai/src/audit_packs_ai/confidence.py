@@ -1,6 +1,7 @@
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from audit_packs_core.models import AdjudicationResult, AdjudicationMode
+from audit_packs_core.redact import redact_evidence
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     "rule": 0.20,
@@ -73,6 +74,23 @@ def apply_confidence_gate(
             )
         )
     return results
+
+
+def redact_scored_findings(scored: list[ScoredFinding]) -> list[ScoredFinding]:
+    """The redaction chokepoint: every finding's evidence is redacted exactly once,
+    after gating and before ANY sink. Sinks must not redact individually."""
+    out = []
+    for sf in scored:
+        cf = sf.result.control_finding
+        f = cf.finding
+        redacted = redact_evidence(f.engine, f.evidence)
+        if redacted != f.evidence:
+            f2 = replace(f, evidence=redacted)
+            cf2 = replace(cf, finding=f2)
+            result2 = replace(sf.result, control_finding=cf2)
+            sf = replace(sf, result=result2)
+        out.append(sf)
+    return out
 
 
 def get_historical_precision(check_id: str, framework: str, data: dict) -> float:

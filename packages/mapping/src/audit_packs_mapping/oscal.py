@@ -15,7 +15,6 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from audit_packs_core.models import AssessmentStatus, ControlStatus
-from audit_packs_core.redact import mask_evidence
 
 
 def _now_iso() -> str:
@@ -99,9 +98,7 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
                             {"name": "severity", "value": cf.finding.severity},
                             {
                                 "name": "evidence",
-                                "value": mask_evidence(
-                                    cf.finding.engine, cf.finding.evidence
-                                ),
+                                "value": cf.finding.evidence,
                             },
                         ],
                     }

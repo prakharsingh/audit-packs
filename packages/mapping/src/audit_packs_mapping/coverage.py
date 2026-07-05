@@ -6,6 +6,7 @@ ControlStatus per control — pass, fail, manual, or not_applicable.
 """
 
 from audit_packs_core.models import ControlFinding, ControlStatus, AssessmentStatus
+from audit_packs_core.redact import redact_evidence
 from audit_packs_mapping.packs import iter_controls
 
 
@@ -55,7 +56,10 @@ def compute_coverage(
                     status=status,
                     check_ids=tuple(ctrl["check_ids"]),
                     findings=tuple(matched),
-                    evidence=tuple(cf.finding.evidence for cf in matched),
+                    evidence=tuple(
+                        redact_evidence(cf.finding.engine, cf.finding.evidence)
+                        for cf in matched
+                    ),
                 )
             )
 

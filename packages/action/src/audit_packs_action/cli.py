@@ -27,7 +27,7 @@ from audit_packs_action.engines import (
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
-from audit_packs_core.redact import mask_evidence, apply_engine_config
+from audit_packs_core.redact import apply_engine_config
 from audit_packs_mapping.packs import map_findings
 from audit_packs_mapping.coverage import compute_coverage
 from audit_packs_mapping.oscal import to_assessment_results
@@ -368,6 +368,7 @@ def analyze(
         apply_confidence_gate,
         get_historical_precision,
         control_severity_score,
+        redact_scored_findings,
     )
     from audit_packs_ai.adjudicate import adjudicate as adj_finding
     from audit_packs_core.normalize import extract_rule_confidences
@@ -514,8 +515,10 @@ def analyze(
         )
         pairs.append((result, components))
 
-    return apply_confidence_gate(
-        pairs, threshold=threshold, mode=adj_mode, weights=weights
+    return redact_scored_findings(
+        apply_confidence_gate(
+            pairs, threshold=threshold, mode=adj_mode, weights=weights
+        )
     )
 
 
@@ -570,6 +573,7 @@ def assess(
         apply_confidence_gate,
         get_historical_precision,
         control_severity_score,
+        redact_scored_findings,
     )
     from audit_packs_ai.adjudicate import adjudicate as adj_finding
     from audit_packs_core.normalize import extract_rule_confidences
@@ -721,8 +725,10 @@ def assess(
         )
         pairs.append((result, components))
 
-    scored = apply_confidence_gate(
-        pairs, threshold=threshold, mode=adj_mode, weights=weights
+    scored = redact_scored_findings(
+        apply_confidence_gate(
+            pairs, threshold=threshold, mode=adj_mode, weights=weights
+        )
     )
     surfaced_cfs = [sf.result.control_finding for sf in scored if sf.surfaced]
     return compute_coverage(surfaced_cfs, packs_dir, frameworks)
@@ -1065,7 +1071,7 @@ def print_local_report(scored_findings, threshold, weights):
             )
             print(f"  Location: \033[36m{f.file}:{f.line}\033[0m")
             print(f"  Finding:  {f.message}")
-            print(f"  Evidence: \033[90m{mask_evidence(f.engine, f.evidence)}\033[0m")
+            print(f"  Evidence: \033[90m{f.evidence}\033[0m")
             if sf.result.rationale:
                 print(f"  Rationale: {sf.result.rationale}")
             print()
