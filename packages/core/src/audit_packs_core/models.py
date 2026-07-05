@@ -80,5 +80,5 @@ class ControlStatus:
     check_ids: tuple
     # ControlFinding instances that caused a FAIL
     findings: tuple
-    # raw evidence strings extracted from findings
+    # redacted evidence strings extracted from findings (safe for output sinks)
     evidence: tuple

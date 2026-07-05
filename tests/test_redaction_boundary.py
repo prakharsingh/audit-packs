@@ -1,3 +1,5 @@
+import pathlib
+
 from audit_packs_core.models import (
     AdjudicationResult,
     ControlFinding,
@@ -8,6 +10,8 @@ from audit_packs_ai.confidence import (
     ScoredFinding,
     redact_scored_findings,
 )
+
+PACKS = str(pathlib.Path(__file__).parent.parent / "packs")
 
 
 def _scored(engine: str, evidence: str) -> ScoredFinding:
@@ -68,3 +72,34 @@ def test_sinks_receive_preredacted_text_and_do_not_mask_again():
     comments = build_comments(scored)
     assert "AKIAIOSFODNN7EXAMPLE" not in comments[0]["body"]
     assert "fingerprint" in comments[0]["body"]
+
+
+def test_compute_coverage_redacts_findings_evidence():
+    """Critical regression test: ControlStatus.findings must contain redacted
+    Finding objects so OSCAL and other sinks that read cf.finding.evidence
+    never receive raw secrets — even on the adjudication-OFF path."""
+    from audit_packs_mapping.coverage import compute_coverage
+
+    raw_secret = "AKIAIOSFODNN7EXAMPLE"
+    f = Finding(
+        check_id="CKV_AWS_19",
+        engine="semgrep",
+        file="main.tf",
+        line=5,
+        severity="high",
+        message="hardcoded credential",
+        evidence=raw_secret,
+    )
+    cf = ControlFinding(f, "nist-800-53", "SC-13", "Cryptographic Protection")
+    statuses = compute_coverage([cf], PACKS, ["nist-800-53"])
+    sc13 = next(s for s in statuses if s.control_id == "SC-13")
+
+    # The OSCAL sink reads cf.finding.evidence from cs.findings — it must be
+    # redacted, not the raw AWS key.
+    for cs_finding in sc13.findings:
+        assert raw_secret not in cs_finding.finding.evidence, (
+            "Raw secret leaked into ControlStatus.findings — OSCAL would emit it"
+        )
+    # The parallel evidence tuple must also be clean (belt-and-suspenders).
+    for ev in sc13.evidence:
+        assert raw_secret not in ev
