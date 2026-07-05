@@ -258,9 +258,12 @@ class HIPAAAgent(DetectionAgent):
         )
         assign_regex = re.compile(r"^\s*([a-zA-Z_]\w*)\s*=")
 
-        # HIPAA-002: IAM wildcards on patient-data resource paths
+        # HIPAA-002: IAM wildcards on patient-data resource paths.
+        # Matches JSON form ("Resource": "*" or ["*"]) and HCL form (resources = "*"
+        # or ["*"]). Old regex had a typo (\bresourced\b) and lacked array-bracket
+        # support; the overly-broad fallback also produced false positives.
         wildcard_res = re.compile(
-            r'"Resource"\s*:\s*"\*"\s*|\bresourced\b.*\*\b|resource\s+.*\*'
+            r'"Resource"\s*:\s*\[?\s*"\*"|\bresources?\s*=\s*\[?\s*"\*"'
         )
         phi_context = re.compile(r"\b(phi|patient|health|medical)\b", re.IGNORECASE)
 
@@ -452,8 +455,10 @@ class FedRAMPAgent(DetectionAgent):
             {"id": "FEDRAMP-002", "properties": {"confidence": "MEDIUM"}},
         ]
 
+        # 3des MUST precede des so the longer token wins; \b prevents matching
+        # substrings inside words like "description" or "password".
         insecure_cipher_regex = re.compile(
-            r"(?i)(rc4|des|3des|md5|ssl_v3|tls_v1\b|tls_v1_1)", re.IGNORECASE
+            r"\b(rc4|3des|des|md5|ssl_?v?3|tls_?v?1(_1)?)\b", re.IGNORECASE
         )
         resource_def = re.compile(r'^\s*resource\s+"([^"]+)"\s+"([^"]+)"')
 
