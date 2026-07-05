@@ -119,6 +119,33 @@ Set the environment variable `AUDIT_ALLOW_REPO_CONFIG=true` on the action step t
 
 A path passed via the `ast-rules` input that points **outside** the scanned workspace is always trusted regardless of this flag.
 
+## Trust model
+
+The scanned repository is **untrusted by default**. Three kinds of
+repo-supplied configuration can cause code execution or credential
+redirection, and are ignored unless you explicitly opt in:
+
+| Surface | What it could do |
+|---|---|
+| `ast-rules/*.py` | arbitrary code execution at import time |
+| scanner plugins (`scanners/*.yaml`) | arbitrary subprocess execution |
+| `audit-models.yaml` `base_url` / `api_key_env` | send your API credentials to an attacker endpoint |
+
+Opt in only for repositories you fully control:
+
+- CLI: `audit-packs --allow-repo-config ...`
+- Action: `with: { allow-repo-config: "true" }`
+- Env: `AUDIT_ALLOW_REPO_CONFIG=true`
+
+Every trust decision (honored or ignored, with the reason) is printed in the
+run output and the GitHub job summary, so a compliance run documents exactly
+what repo-supplied content it obeyed.
+
+Evidence redaction is always on: gitleaks evidence is fully masked, and all
+other engines' evidence is scrubbed against built-in secret patterns before
+reaching any sink (PR comments, Slack, Jira, OSCAL, SARIF, console). There is
+no off switch.
+
 ## Outputs
 
 | Output | Path | Description |
