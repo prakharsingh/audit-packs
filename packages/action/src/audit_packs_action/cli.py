@@ -27,7 +27,7 @@ from audit_packs_action.engines import (
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
-from audit_packs_core.redact import mask_evidence
+from audit_packs_core.redact import mask_evidence, apply_engine_config
 from audit_packs_mapping.packs import map_findings
 from audit_packs_mapping.coverage import compute_coverage
 from audit_packs_mapping.oscal import to_assessment_results
@@ -1824,6 +1824,7 @@ def main() -> int:
 
     workspace = args.workspace
     _apply_allow_repo_config_flag(args.allow_repo_config)
+    apply_engine_config()
     trust_policy = TrustPolicy(workspace)
     scanners_dir = _resolve_scanners_dir(
         args.scanners_dir, workspace, policy=trust_policy
