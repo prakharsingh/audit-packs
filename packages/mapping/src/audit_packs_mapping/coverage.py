@@ -57,8 +57,19 @@ def compute_coverage(
             redacted_cfs: list[ControlFinding] = []
             for cf in matched:
                 redacted_ev = redact_evidence(cf.finding.engine, cf.finding.evidence)
-                if redacted_ev != cf.finding.evidence:
-                    cf = replace(cf, finding=replace(cf.finding, evidence=redacted_ev))
+                redacted_msg = redact_evidence(cf.finding.engine, cf.finding.message)
+                if (
+                    redacted_ev != cf.finding.evidence
+                    or redacted_msg != cf.finding.message
+                ):
+                    cf = replace(
+                        cf,
+                        finding=replace(
+                            cf.finding,
+                            evidence=redacted_ev,
+                            message=redacted_msg,
+                        ),
+                    )
                 redacted_cfs.append(cf)
 
             statuses.append(

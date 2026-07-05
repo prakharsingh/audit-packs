@@ -76,12 +76,17 @@ class TrustPolicy:
     repo_root: str | None = None
     decisions: list[TrustDecision] = field(default_factory=list)
 
-    def _effective_root(self) -> str:
-        return (
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "_root_abs",
             os.path.abspath(self.repo_root)
             if self.repo_root is not None
-            else os.path.abspath(self.workspace)
+            else os.path.abspath(self.workspace),
         )
+
+    def _effective_root(self) -> str:
+        return self._root_abs  # type: ignore[attr-defined]
 
     def check(self, surface: str, path: str) -> TrustDecision:
         if surface not in SURFACES:

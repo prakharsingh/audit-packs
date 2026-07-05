@@ -1,4 +1,15 @@
+import pytest
+import audit_packs_core.redact as _redact_mod
 from audit_packs_core.redact import redact_evidence, add_masked_engine
+
+
+@pytest.fixture(autouse=True)
+def _reset_secret_engines():
+    """Restore _SECRET_ENGINES to its initial state after each test."""
+    original = set(_redact_mod._SECRET_ENGINES)
+    yield
+    _redact_mod._SECRET_ENGINES.clear()
+    _redact_mod._SECRET_ENGINES.update(original)
 
 
 def test_gitleaks_fully_masked():

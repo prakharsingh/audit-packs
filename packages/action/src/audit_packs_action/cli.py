@@ -38,7 +38,7 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
-from audit_packs_core.trust import TrustPolicy, repo_config_allowed
+from audit_packs_core.trust import TrustPolicy, repo_config_allowed, _TRUTHY
 
 import logging
 
@@ -358,9 +358,10 @@ def analyze(
     gitleaks_enabled=False,
     scanners_dir=None,
     precomputed_sarif=None,
+    trust_policy=None,
 ):
     """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines."""
-    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
+    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir, policy=trust_policy)
     from audit_packs_evidence.evidence import enrich, evidence_confidence
     from audit_packs_core.dataflow import extract_data_flows, flow_confidence
     from audit_packs_ai.confidence import (
@@ -561,13 +562,14 @@ def assess(
     gitleaks_enabled=False,
     scanners_dir=None,
     precomputed_sarif=None,
+    trust_policy=None,
 ):
     """Run engines over the full workspace and return ControlStatus objects.
 
     This is the path that feeds the coverage matrix, OSCAL output, and
     aggregate SARIF — it gives posture across all IaC, not just the PR diff.
     """
-    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir)
+    ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir, policy=trust_policy)
     from audit_packs_ai.confidence import (
         ScoreComponents,
         apply_confidence_gate,
@@ -887,12 +889,12 @@ models:
     model: claude-3-5-sonnet
     api_key_env: ANTHROPIC_API_KEY
 
-  adversarial:
+  challenger:
     provider: google
     model: gemini-1.5-pro
     api_key_env: GOOGLE_API_KEY
 
-  judge:
+  consensus:
     provider: openai
     model: gpt-4o
     api_key_env: OPENAI_API_KEY
@@ -1722,7 +1724,7 @@ def main() -> int:
     parser.add_argument(
         "--trivy",
         action=argparse.BooleanOptionalAction,
-        default=os.environ.get("TRIVY_ENABLED", "false").lower() == "true",
+        default=os.environ.get("TRIVY_ENABLED", "").strip().lower() in _TRUTHY,
         help="Enable Trivy scanning (--no-trivy to disable)",
     )
     parser.add_argument(
@@ -1733,13 +1735,13 @@ def main() -> int:
     parser.add_argument(
         "--tfsec",
         action=argparse.BooleanOptionalAction,
-        default=os.environ.get("TFSEC_ENABLED", "false").lower() == "true",
+        default=os.environ.get("TFSEC_ENABLED", "").strip().lower() in _TRUTHY,
         help="Enable tfsec scanning (--no-tfsec to disable)",
     )
     parser.add_argument(
         "--gitleaks",
         action=argparse.BooleanOptionalAction,
-        default=os.environ.get("GITLEAKS_ENABLED", "false").lower() == "true",
+        default=os.environ.get("GITLEAKS_ENABLED", "").strip().lower() in _TRUTHY,
         help="Enable gitleaks secret detection (--no-gitleaks to disable)",
     )
     parser.add_argument(
@@ -1853,9 +1855,9 @@ def main() -> int:
 
     fail_on = args.fail_on
     scan_mode = args.scan_mode
-    emit_oscal = os.environ.get("EMIT_OSCAL", "true").lower() == "true"
-    emit_coverage = os.environ.get("EMIT_COVERAGE", "true").lower() == "true"
-    emit_sarif = os.environ.get("EMIT_SARIF", "true").lower() == "true"
+    emit_oscal = os.environ.get("EMIT_OSCAL", "true").strip().lower() in _TRUTHY
+    emit_coverage = os.environ.get("EMIT_COVERAGE", "true").strip().lower() in _TRUTHY
+    emit_sarif = os.environ.get("EMIT_SARIF", "true").strip().lower() in _TRUTHY
     seo_title = os.environ.get("SEO_TITLE", "Audit Packs Control Coverage Matrix")
     seo_description = os.environ.get(
         "SEO_DESCRIPTION",
@@ -2022,6 +2024,7 @@ def main() -> int:
             gitleaks_enabled=gitleaks_enabled,
             scanners_dir=scanners_dir,
             precomputed_sarif=precomputed_sarif,
+            trust_policy=trust_policy,
         )
         surfaced_count = sum(1 for sf in scored if sf.surfaced)
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
@@ -2078,6 +2081,7 @@ def main() -> int:
             gitleaks_enabled=gitleaks_enabled,
             scanners_dir=scanners_dir,
             precomputed_sarif=precomputed_sarif,
+            trust_policy=trust_policy,
         )
         n_pass = sum(1 for cs in control_statuses if cs.status.value == "pass")
         n_total = len(control_statuses)
