@@ -153,9 +153,9 @@ def test_fedramp_cipher_no_false_positive_on_description():
     agent = FedRAMPAgent()
     sarif = agent.detect({"main.tf": code})
     rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
-    assert (
-        "FEDRAMP-001" not in rule_ids
-    ), "'description' should not match the cipher regex (word-boundary missing)"
+    assert "FEDRAMP-001" not in rule_ids, (
+        "'description' should not match the cipher regex (word-boundary missing)"
+    )
 
 
 def test_fedramp_cipher_no_false_positive_on_password():
@@ -164,9 +164,9 @@ def test_fedramp_cipher_no_false_positive_on_password():
     agent = FedRAMPAgent()
     sarif = agent.detect({"main.tf": code})
     rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
-    assert (
-        "FEDRAMP-001" not in rule_ids
-    ), "'password' should not match the cipher regex (word-boundary missing)"
+    assert "FEDRAMP-001" not in rule_ids, (
+        "'password' should not match the cipher regex (word-boundary missing)"
+    )
 
 
 def test_fedramp_cipher_detects_3des_word():
@@ -224,9 +224,9 @@ def test_hipaa_wildcard_matches_json_array_resource():
     agent = HIPAAAgent()
     sarif = agent.detect({"policy.json": code})
     rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
-    assert (
-        "HIPAA-002" in rule_ids
-    ), "JSON 'Resource': ['*'] array form should trigger HIPAA-002"
+    assert "HIPAA-002" in rule_ids, (
+        "JSON 'Resource': ['*'] array form should trigger HIPAA-002"
+    )
 
 
 def test_hipaa_wildcard_no_false_positive_resourced_word():
@@ -235,9 +235,9 @@ def test_hipaa_wildcard_no_false_positive_resourced_word():
     agent = HIPAAAgent()
     sarif = agent.detect({"notes.py": code})
     rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
-    assert (
-        "HIPAA-002" not in rule_ids
-    ), "'resourced' should not match the wildcard regex"
+    assert "HIPAA-002" not in rule_ids, (
+        "'resourced' should not match the wildcard regex"
+    )
 
 
 def test_hipaa_wildcard_matches_hcl_resources_star():

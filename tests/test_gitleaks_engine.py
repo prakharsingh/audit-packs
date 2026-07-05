@@ -167,6 +167,6 @@ def test_gitleaks_cmd_includes_redact():
         engine.run_scan("/tmp/target", {})
 
     assert captured, "subprocess was never called"
-    assert (
-        "--redact" in captured["cmd"]
-    ), f"--redact missing from gitleaks argv: {captured['cmd']}"
+    assert "--redact" in captured["cmd"], (
+        f"--redact missing from gitleaks argv: {captured['cmd']}"
+    )

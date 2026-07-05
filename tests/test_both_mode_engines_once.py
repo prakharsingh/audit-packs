@@ -82,7 +82,9 @@ def test_analyze_skips_engines_when_precomputed(tmp_path):
         except Exception:
             pass
 
-    assert not engine_calls, "analyze() called CheckovEngine.run_scan_async despite precomputed_sarif being provided"
+    assert not engine_calls, (
+        "analyze() called CheckovEngine.run_scan_async despite precomputed_sarif being provided"
+    )
 
 
 def test_assess_skips_engines_when_precomputed(tmp_path):
@@ -108,4 +110,6 @@ def test_assess_skips_engines_when_precomputed(tmp_path):
         except Exception:
             pass
 
-    assert not engine_calls, "assess() called CheckovEngine.run_scan_async despite precomputed_sarif being provided"
+    assert not engine_calls, (
+        "assess() called CheckovEngine.run_scan_async despite precomputed_sarif being provided"
+    )

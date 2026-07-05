@@ -225,6 +225,6 @@ def test_assess_includes_codeql_findings():
             )
 
     engines_seen = {f.engine for f in findings_seen}
-    assert (
-        "codeql" in engines_seen
-    ), f"No CodeQL findings reached map_findings; engines seen: {engines_seen}"
+    assert "codeql" in engines_seen, (
+        f"No CodeQL findings reached map_findings; engines seen: {engines_seen}"
+    )

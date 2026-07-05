@@ -71,9 +71,9 @@ def test_analyze_trivy_engine_invoked_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert (
-        trivy_called
-    ), "TrivyEngine.run_scan_async was not called despite trivy_enabled=True"
+    assert trivy_called, (
+        "TrivyEngine.run_scan_async was not called despite trivy_enabled=True"
+    )
 
 
 def test_analyze_trivy_engine_not_invoked_when_disabled(tmp_path):
@@ -117,9 +117,9 @@ def test_analyze_trivy_engine_not_invoked_when_disabled(tmp_path):
         except Exception:
             pass
 
-    assert (
-        not trivy_called
-    ), "TrivyEngine.run_scan_async was called despite trivy_enabled=False"
+    assert not trivy_called, (
+        "TrivyEngine.run_scan_async was called despite trivy_enabled=False"
+    )
 
 
 def test_assess_trivy_engine_invoked_when_enabled(tmp_path):
@@ -158,4 +158,6 @@ def test_assess_trivy_engine_invoked_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert trivy_called, "TrivyEngine.run_scan_async was not called in assess() despite trivy_enabled=True"
+    assert trivy_called, (
+        "TrivyEngine.run_scan_async was not called in assess() despite trivy_enabled=True"
+    )

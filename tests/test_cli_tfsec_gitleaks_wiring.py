@@ -69,9 +69,9 @@ def test_analyze_tfsec_engine_invoked_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert (
-        tfsec_called
-    ), "TfsecEngine.run_scan_async was not called despite tfsec_enabled=True"
+    assert tfsec_called, (
+        "TfsecEngine.run_scan_async was not called despite tfsec_enabled=True"
+    )
 
 
 def test_analyze_tfsec_engine_not_invoked_when_disabled(tmp_path):
@@ -113,6 +113,6 @@ def test_analyze_tfsec_engine_not_invoked_when_disabled(tmp_path):
         except Exception:
             pass
 
-    assert (
-        not tfsec_called
-    ), "TfsecEngine.run_scan_async was called despite tfsec_enabled=False"
+    assert not tfsec_called, (
+        "TfsecEngine.run_scan_async was called despite tfsec_enabled=False"
+    )

@@ -169,15 +169,15 @@ def check_credentials():
             audit_sarif = os.path.join(tmpdir, "audit-packs.sarif")
 
             assert os.path.isfile(oscal_json), "oscal.json was not created in workspace"
-            assert os.path.isfile(
-                coverage_md
-            ), "coverage.md was not created in workspace"
-            assert os.path.isfile(
-                coverage_html
-            ), "coverage.html was not created in workspace"
-            assert os.path.isfile(
-                audit_sarif
-            ), "audit-packs.sarif was not created in workspace"
+            assert os.path.isfile(coverage_md), (
+                "coverage.md was not created in workspace"
+            )
+            assert os.path.isfile(coverage_html), (
+                "coverage.html was not created in workspace"
+            )
+            assert os.path.isfile(audit_sarif), (
+                "audit-packs.sarif was not created in workspace"
+            )
 
             # Check that oscal.json is non-empty
             assert os.path.getsize(oscal_json) > 0

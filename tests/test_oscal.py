@@ -132,9 +132,9 @@ class TestToAssessmentResults:
         nist_result = result["assessment-results"]["results"][0]
         for finding in nist_result["findings"]:
             for ro in finding.get("related-observations", []):
-                assert set(ro.keys()) == {
-                    "observation-uuid"
-                }, f"related-observations entry has illegal keys: {set(ro.keys())}"
+                assert set(ro.keys()) == {"observation-uuid"}, (
+                    f"related-observations entry has illegal keys: {set(ro.keys())}"
+                )
 
     def test_observations_declared_at_result_level(self):
         """observation UUIDs in related-observations must be declared in result['observations']."""
@@ -146,6 +146,6 @@ class TestToAssessmentResults:
         declared_uuids = {o["uuid"] for o in nist_result.get("observations", [])}
         for finding in nist_result["findings"]:
             for ro in finding.get("related-observations", []):
-                assert (
-                    ro["observation-uuid"] in declared_uuids
-                ), f"observation-uuid {ro['observation-uuid']!r} not declared in observations"
+                assert ro["observation-uuid"] in declared_uuids, (
+                    f"observation-uuid {ro['observation-uuid']!r} not declared in observations"
+                )
