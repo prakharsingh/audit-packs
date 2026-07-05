@@ -162,13 +162,20 @@ def _coverage_md(statuses: list[ControlStatus]) -> str:
         n_pass = sum(1 for s in fw_statuses if s.status == AssessmentStatus.PASS)
         n_fail = sum(1 for s in fw_statuses if s.status == AssessmentStatus.FAIL)
         n_manual = sum(1 for s in fw_statuses if s.status == AssessmentStatus.MANUAL)
+        n_na = sum(
+            1 for s in fw_statuses if s.status == AssessmentStatus.NOT_APPLICABLE
+        )
         n_total = len(fw_statuses)
 
         lines.append(f"## {fw} — Control Coverage\n")
-        lines.append(
+        summary = (
             f"**Summary:** {n_pass} ✅ PASS · {n_fail} ❌ FAIL · "
-            f"{n_manual} 📋 MANUAL · {n_total} total\n"
+            f"{n_manual} 📋 MANUAL"
         )
+        if n_na:
+            summary += f" · {n_na} ➖ N/A"
+        summary += f" · {n_total} total"
+        lines.append(summary + "\n")
         lines.append("| Control | Title | Status | Checks | Findings |")
         lines.append("|---------|-------|--------|--------|----------|")
         for s in fw_statuses:

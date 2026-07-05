@@ -35,6 +35,7 @@ from audit_packs_action.engines import (
 )
 from audit_packs_core.normalize import sarif_to_findings
 from audit_packs_core.diff import parse_unified_diff
+from audit_packs_core.redact import mask_evidence
 from audit_packs_mapping.packs import map_findings
 from audit_packs_mapping.coverage import compute_coverage
 from audit_packs_mapping.oscal import to_assessment_results
@@ -1194,7 +1195,7 @@ def print_local_report(scored_findings, threshold, weights):
             )
             print(f"  Location: \033[36m{f.file}:{f.line}\033[0m")
             print(f"  Finding:  {f.message}")
-            print(f"  Evidence: \033[90m{f.evidence}\033[0m")
+            print(f"  Evidence: \033[90m{mask_evidence(f.engine, f.evidence)}\033[0m")
             if sf.result.rationale:
                 print(f"  Rationale: {sf.result.rationale}")
             print()
@@ -1224,11 +1225,16 @@ def print_local_coverage_matrix(control_statuses):
         n_pass = sum(1 for s in fw_statuses if s.status == AssessmentStatus.PASS)
         n_fail = sum(1 for s in fw_statuses if s.status == AssessmentStatus.FAIL)
         n_manual = sum(1 for s in fw_statuses if s.status == AssessmentStatus.MANUAL)
+        n_na = sum(
+            1 for s in fw_statuses if s.status == AssessmentStatus.NOT_APPLICABLE
+        )
         n_total = len(fw_statuses)
 
-        print(
-            f"\n\033[1m{fw.upper()} Framework Summary:\033[0m {n_pass} Pass, {n_fail} Fail, {n_manual} Manual ({n_total} total)"
-        )
+        summary_parts = f"{n_pass} Pass, {n_fail} Fail, {n_manual} Manual"
+        if n_na:
+            summary_parts += f", {n_na} N/A"
+        summary_parts += f" ({n_total} total)"
+        print(f"\n\033[1m{fw.upper()} Framework Summary:\033[0m {summary_parts}")
         print("-" * 75)
         print(
             f"\033[1m| {'Control':<10} | {'Status':<12} | {'Findings':<8} | {'Title':<35} |\033[0m"
@@ -2172,14 +2178,17 @@ def main() -> int:
                 _json.dump(build_sarif(all_cfs), fh, indent=2)
             print(f"::notice::Aggregate SARIF written to {sarif_path}")
 
-        _write_github_output(
-            {
-                "oscal-path": "oscal.json",
-                "coverage-md-path": "coverage.md",
-                "coverage-html-path": "coverage.html",
-                "sarif-path": "audit-packs.sarif",
-            }
-        )
+        # Only emit output keys for artifacts that were actually produced so
+        # consumers don't receive dangling paths when an artifact is disabled.
+        _output_pairs: dict[str, str] = {}
+        if emit_oscal:
+            _output_pairs["oscal-path"] = "oscal.json"
+        if emit_coverage:
+            _output_pairs["coverage-md-path"] = "coverage.md"
+            _output_pairs["coverage-html-path"] = "coverage.html"
+        if emit_sarif:
+            _output_pairs["sarif-path"] = "audit-packs.sarif"
+        _write_github_output(_output_pairs)
 
         if scan_mode == "full":
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]

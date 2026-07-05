@@ -27,12 +27,15 @@ COPY packs ./packs
 COPY rules ./rules
 
 ARG INSTALL_AI=false
+# Install packages/ai first so packages/action's audit-packs-ai dependency is
+# satisfied from the local tree rather than resolved from PyPI (which breaks
+# offline builds and creates a chicken-and-egg problem on the first release).
 RUN pip install --no-cache-dir \
     packages/core \
     packages/mapping \
     packages/evidence \
-    packages/action \
-    && if [ "$INSTALL_AI" = "true" ]; then pip install --no-cache-dir "packages/ai[ai]"; else pip install --no-cache-dir packages/ai; fi
+    && if [ "$INSTALL_AI" = "true" ]; then pip install --no-cache-dir "packages/ai[ai]"; else pip install --no-cache-dir packages/ai; fi \
+    && pip install --no-cache-dir packages/action
 
 ENV PACKS_DIR=/app/packs RULES_PATH=/app/rules
 ENTRYPOINT ["python", "-m", "audit_packs_action.cli"]
