@@ -1654,6 +1654,7 @@ def main() -> int:
         post_slack_message,
         create_jira_issue,
         build_compact_coverage_summary,
+        render_trust_section,
     )
 
     parser = argparse.ArgumentParser(
@@ -2147,6 +2148,11 @@ def main() -> int:
                 summary_text,
                 control_statuses=control_statuses,
             )
+
+    trust_section = render_trust_section(trust_policy.decisions)
+    if trust_section:
+        print("\n" + trust_section)
+        write_job_summary(trust_section)
 
     return 1 if gate_tripped else 0
 

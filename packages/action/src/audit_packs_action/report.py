@@ -586,6 +586,22 @@ def create_jira_issue(
         print(f"Warning: Failed to contact Jira API: {e}", file=sys.stderr)
 
 
+def render_trust_section(decisions: list) -> str:
+    """Markdown audit trail of repo-config trust decisions for this run."""
+    if not decisions:
+        return ""
+    lines = [
+        "### Trust decisions",
+        "",
+        "| Surface | Path | Trusted | Reason |",
+        "|---|---|---|---|",
+    ]
+    for d in decisions:
+        mark = "✅" if d.allowed else "❌"
+        lines.append(f"| {d.surface} | `{d.path}` | {mark} | {d.reason} |")
+    return "\n".join(lines)
+
+
 def build_compact_coverage_summary(control_statuses: list[ControlStatus]) -> str:
     """Build a compact, notification-friendly summary of control coverage."""
     from collections import defaultdict
