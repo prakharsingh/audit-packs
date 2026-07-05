@@ -2003,9 +2003,9 @@ def main() -> int:
         )
         surfaced_count = sum(1 for sf in scored if sf.surfaced)
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
-        from audit_packs_action.report import build_comments, build_summary_comment
+        from audit_packs_action.report import build_comments
 
-        comments = build_comments(scored, commit_sha)
+        comments = build_comments(scored)
         summary = build_summary_comment(scored, threshold=threshold, weights=weights)
 
         if not repo:
@@ -2027,8 +2027,6 @@ def main() -> int:
                     "  Compliance gate will still be applied.",
                     file=sys.stderr,
                 )
-        elif not repo:
-            pass
         else:
             print(
                 "PR_NUMBER not set; skipping posting PR review comment.",

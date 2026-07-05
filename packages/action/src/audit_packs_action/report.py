@@ -1,14 +1,24 @@
 import html
+import importlib.metadata
 import json
 import os
+
 import requests
 from audit_packs_core.models import (
+    AssessmentStatus,
     ControlFinding,
     ControlStatus,
-    AssessmentStatus,
     severity_rank,
 )
 from audit_packs_core.redact import mask_evidence
+
+
+def _driver_version() -> str:
+    try:
+        return importlib.metadata.version("audit-packs-action")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.0.0"
+
 
 # Status display helpers
 _STATUS_ICON = {
@@ -26,7 +36,7 @@ _SARIF_LEVEL = {
 }
 
 
-def build_comments(scored_findings: list, commit_sha: str) -> list[dict]:
+def build_comments(scored_findings: list) -> list[dict]:
     """Build PR review comments for surfaced ScoredFindings."""
     comments = []
     for sf in scored_findings:
@@ -351,7 +361,7 @@ def build_sarif(control_findings: list[ControlFinding]) -> dict:
                 "tool": {
                     "driver": {
                         "name": "audit-packs",
-                        "version": "1.0.0",
+                        "version": _driver_version(),
                         "informationUri": "https://github.com/prakharsingh/audit-packs",
                         "rules": list(rules.values()),
                     }

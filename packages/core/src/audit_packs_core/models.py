@@ -6,7 +6,10 @@ SEVERITIES = ("low", "medium", "high", "critical")
 
 
 def severity_rank(severity: str) -> int:
-    return SEVERITIES.index(severity)
+    try:
+        return SEVERITIES.index(severity)
+    except ValueError:
+        return 0
 
 
 @dataclass(frozen=True)
