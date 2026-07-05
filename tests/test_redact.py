@@ -124,7 +124,6 @@ def test_unquoted_assignment_scrubbed():
     assert "supersecret123" not in out
 
 
-
 def test_env_config_widens_masked_engines(monkeypatch):
     monkeypatch.setenv("AUDIT_REDACT_ENGINES", "my-scanner, other-scanner")
     from audit_packs_core.redact import apply_engine_config, redact_evidence
