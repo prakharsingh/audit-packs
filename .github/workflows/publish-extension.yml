@@ -49,9 +49,23 @@ jobs:
         run: npm run compile
         working-directory: packages/vscode-extension
 
+      - name: Create Open VSX namespace (idempotent)
+        if: env.OVSX_PAT != ''
+        run: npx ovsx@0.9.5 create-namespace prakharsingh --pat "$OVSX_PAT" || true
+        working-directory: packages/vscode-extension
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+
       - name: Publish to Open VSX Registry
         if: env.OVSX_PAT != ''
         run: npx ovsx@0.9.5 publish
         working-directory: packages/vscode-extension
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
+
+      - name: Publish to VS Code Marketplace
+        if: env.VSCE_PAT != ''
+        run: npx @vscode/vsce@latest publish --pat "$VSCE_PAT"
+        working-directory: packages/vscode-extension
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
