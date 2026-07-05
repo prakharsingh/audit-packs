@@ -2,6 +2,8 @@
 
 import os
 
+from audit_packs_core.trust import TrustPolicy
+
 
 def test_ast_rules_inside_workspace_blocked_by_default(tmp_path, monkeypatch):
     monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
@@ -68,3 +70,31 @@ def test_explicit_scanners_dir_outside_workspace_allowed(tmp_path):
     from audit_packs_action.cli import _resolve_scanners_dir
 
     assert _resolve_scanners_dir(external, ws) == external
+
+
+def test_resolver_records_denial_on_policy(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
+    from audit_packs_action.cli import _resolve_ast_rules_dir
+
+    rules = tmp_path / "ast-rules"
+    rules.mkdir()
+    policy = TrustPolicy(str(tmp_path))
+    assert _resolve_ast_rules_dir("ast-rules", str(tmp_path), policy=policy) is None
+    assert len(policy.decisions) == 1
+    assert policy.decisions[0].surface == "ast_rules"
+    assert policy.decisions[0].allowed is False
+
+
+def test_scanner_resolver_records_allow_on_policy(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUDIT_ALLOW_REPO_CONFIG", raising=False)
+    from audit_packs_action.cli import _resolve_scanners_dir
+
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    external = tmp_path / "plugins"
+    external.mkdir()
+    policy = TrustPolicy(str(workspace))
+    assert _resolve_scanners_dir(str(external), str(workspace), policy=policy) == str(
+        external
+    )
+    assert policy.decisions[0].allowed is True

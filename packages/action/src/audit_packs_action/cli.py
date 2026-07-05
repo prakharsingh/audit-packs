@@ -38,7 +38,7 @@ from audit_packs_action.report import (
     post_review,
     write_job_summary,
 )
-from audit_packs_action.trust import is_workspace_entry, repo_config_allowed
+from audit_packs_core.trust import TrustPolicy
 
 import logging
 
@@ -47,11 +47,10 @@ log = logging.getLogger(__name__)
 _VALID_SCAN_MODES = ("diff", "full", "both")
 
 
-def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | None:
-    """Resolve the AST rules directory, blocking repo-supplied rules unless opted in.
-
-    Returns an absolute path if the directory exists and is trusted, else None.
-    """
+def _resolve_ast_rules_dir(
+    ast_rules_dir: str | None, repo_dir: str, policy: TrustPolicy | None = None
+) -> str | None:
+    """Resolve the AST rules directory, blocking repo-supplied rules unless opted in."""
     if not ast_rules_dir:
         return None
     resolved = ast_rules_dir
@@ -60,41 +59,32 @@ def _resolve_ast_rules_dir(ast_rules_dir: str | None, repo_dir: str) -> str | No
     resolved = os.path.abspath(resolved)
     if not os.path.exists(resolved):
         return None
-    # Use is_workspace_entry (pre-realpath) so a repo symlink pointing outside
-    # the workspace is still classified as workspace-supplied and blocked.
-    if is_workspace_entry(resolved, repo_dir) and not repo_config_allowed():
-        log.warning(
-            "AST rules dir %s is inside the scanned workspace and is ignored; "
-            "set AUDIT_ALLOW_REPO_CONFIG=true to trust repo-supplied rules.",
-            resolved,
-        )
+    policy = policy or TrustPolicy(repo_dir)
+    decision = policy.check("ast_rules", resolved)
+    if not decision.allowed:
+        log.warning("AST rules dir %s ignored: %s", resolved, decision.reason)
         return None
     return resolved
 
 
-def _resolve_scanners_dir(explicit: str | None, workspace: str) -> str | None:
-    """Resolve the declarative-scanner plugin directory.
-
-    An explicit path outside the workspace is trusted. Auto-discovered dirs inside
-    the workspace and any explicit workspace-relative path require AUDIT_ALLOW_REPO_CONFIG.
-    """
+def _resolve_scanners_dir(
+    explicit: str | None, workspace: str, policy: TrustPolicy | None = None
+) -> str | None:
+    """Resolve the declarative-scanner plugin directory."""
+    policy = policy or TrustPolicy(workspace)
     if explicit and os.path.exists(explicit):
-        # Use is_workspace_entry (pre-realpath) so repo symlinks pointing
-        # outside the workspace are still treated as workspace-supplied.
-        if is_workspace_entry(explicit, workspace) and not repo_config_allowed():
-            log.warning(
-                "scanners-dir %s is inside the workspace; ignoring "
-                "(set AUDIT_ALLOW_REPO_CONFIG=true to trust it).",
-                explicit,
-            )
+        decision = policy.check("scanner_plugins", explicit)
+        if not decision.allowed:
+            log.warning("scanners-dir %s ignored: %s", explicit, decision.reason)
             return None
         return explicit
-    if not repo_config_allowed():
-        return None
     for rel in (".audit-packs/scanners", "scanners"):
         candidate = os.path.join(workspace, rel)
         if os.path.exists(candidate):
-            return candidate
+            decision = policy.check("scanner_plugins", candidate)
+            if decision.allowed:
+                return candidate
+            log.warning("scanners-dir %s ignored: %s", candidate, decision.reason)
     return None
 
 
