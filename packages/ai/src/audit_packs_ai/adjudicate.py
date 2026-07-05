@@ -317,7 +317,7 @@ def _cache_key(cf: ControlFinding, model_config: dict | None = None) -> str:
     model_fp = ""
     if model_config:
         fp_parts = "|".join(
-            f"{role}:{cfg.get('provider','')}:{cfg.get('model','')}"
+            f"{role}:{cfg.get('provider', '')}:{cfg.get('model', '')}"
             for role, cfg in sorted(model_config.items())
         )
         model_fp = hashlib.sha256(fp_parts.encode()).hexdigest()[:16]

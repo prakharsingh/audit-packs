@@ -179,8 +179,7 @@ def _coverage_md(statuses: list[ControlStatus]) -> str:
 
         lines.append(f"## {fw} — Control Coverage\n")
         summary = (
-            f"**Summary:** {n_pass} ✅ PASS · {n_fail} ❌ FAIL · "
-            f"{n_manual} 📋 MANUAL"
+            f"**Summary:** {n_pass} ✅ PASS · {n_fail} ❌ FAIL · {n_manual} 📋 MANUAL"
         )
         if n_na:
             summary += f" · {n_na} ➖ N/A"

@@ -1486,9 +1486,10 @@ def pack_install(source: str, output_dir: str = None) -> int:
             req = urllib.request.Request(
                 url, headers={"User-Agent": "audit-packs-cli/2.0"}
             )
-            with urllib.request.urlopen(req) as response, open(
-                tarball_path, "wb"
-            ) as out_file:
+            with (
+                urllib.request.urlopen(req) as response,
+                open(tarball_path, "wb") as out_file,
+            ):
                 shutil.copyfileobj(response, out_file)
         except Exception as exc:
             if "/" in source and "@" in source and "refs/tags/" in url:
@@ -1500,9 +1501,10 @@ def pack_install(source: str, output_dir: str = None) -> int:
                     req = urllib.request.Request(
                         fallback_url, headers={"User-Agent": "audit-packs-cli/2.0"}
                     )
-                    with urllib.request.urlopen(req) as response, open(
-                        tarball_path, "wb"
-                    ) as out_file:
+                    with (
+                        urllib.request.urlopen(req) as response,
+                        open(tarball_path, "wb") as out_file,
+                    ):
                         shutil.copyfileobj(response, out_file)
                 except Exception as exc_fallback:
                     print(f"Error downloading pack: {exc_fallback}")
