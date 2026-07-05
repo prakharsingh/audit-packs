@@ -74,8 +74,9 @@ def test_mask_evidence_alias_still_works():
 
 def test_github_token_scrubbed():
     """C4: GitHub PATs (ghp_, gho_, ghs_, ghu_, github_pat_) must be redacted."""
+    # Use "XXXX…" body — not a real token, avoids triggering secret scanning on test data.
     for prefix in ("ghp_", "gho_", "ghs_", "ghu_", "github_pat_"):
-        token = f"{prefix}abcdefghij1234567890"
+        token = prefix + "X" * 20
         out = redact_evidence("semgrep", f"token: {token}")
         assert token not in out, f"GitHub token with prefix {prefix!r} leaked"
 
@@ -121,7 +122,6 @@ def test_unquoted_assignment_scrubbed():
     evidence = "DATABASE_PASSWORD=supersecret123"
     out = redact_evidence("semgrep", evidence)
     assert "supersecret123" not in out
-
 
 
 def test_env_config_widens_masked_engines(monkeypatch):
