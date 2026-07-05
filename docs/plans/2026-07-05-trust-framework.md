@@ -367,12 +367,20 @@ git commit -m "refactor(trust): model-config gating uses core trust, deletes env
 
 **Files:**
 - Modify: `packages/action/src/audit_packs_action/cli.py` (argparse block starting `cli.py:1663`; policy creation near `cli.py:1876-1886`)
-- Modify: `action.yml` (inputs + env mapping, `action.yml:126-151` region)
+- Modify: `action.yml` (`inputs:` block at `action.yml:8`; `env:` mapping block at `action.yml:126-151`)
 - Test: `tests/test_cli_helpers.py` (extend)
 
 **Interfaces:**
 - Consumes: Tasks 1–3.
 - Produces: `main()` builds one `TrustPolicy(workspace)` and passes it to `_resolve_ast_rules_dir`, `_resolve_scanners_dir`, and `load_model_config`; the policy object is available for Task 5's reporting. CLI flag `--allow-repo-config` and action input `allow-repo-config` both set `AUDIT_ALLOW_REPO_CONFIG=true`.
+
+> **Nuance:** `analyze()` and `assess()` have internal re-resolution calls at `cli.py:373/388`
+> and `577/592` that receive `policy=None` (throwaway policies) from Tasks 2–3. If `main()`
+> passes the already-resolved paths (post-resolution values) into these helpers rather than
+> the raw user-supplied args, the internal resolvers are effectively no-ops and the run policy's
+> audit trail is complete. Confirm this is the case; if the helpers are called with raw args,
+> thread `trust_policy` into `analyze()`/`assess()` too so the audit trail (Task 5) reflects
+> what was actually used by adjudication.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -433,13 +441,18 @@ After `args = parser.parse_args()` (before any resolver/config call), add:
     trust_policy = TrustPolicy(workspace)
 ```
 
-(place the `trust_policy` line immediately after `workspace` is derived from `args.workspace`). Then thread it:
+⚠️ **Ordering constraint:** `_resolve_scanners_dir` is called at `cli.py:1817`, but the line
+`workspace = args.workspace` appears at `cli.py:1826` — AFTER the scanners call. Hoist the
+`workspace` derivation to before `cli.py:1817`, then create `trust_policy` immediately after
+it, so all three threaded calls (1817/1878/1884) see the same policy object.
+
+Then thread it:
 
 - `model_config = load_model_config(models_config_path, policy=trust_policy)` (at `cli.py:1878`)
 - `ast_rules_dir = _resolve_ast_rules_dir(os.environ.get("AST_RULES_DIR", "ast-rules"), workspace, policy=trust_policy)` (at `cli.py:1884`)
-- the `_resolve_scanners_dir(...)` call (at `cli.py:1817` region) gains `policy=trust_policy`
+- the `_resolve_scanners_dir(...)` call (at `cli.py:1817`) gains `policy=trust_policy`
 
-In `action.yml`, add under `inputs:`:
+In `action.yml`, add under `inputs:` (at `action.yml:8`):
 
 ```yaml
   allow-repo-config:
@@ -659,7 +672,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-_SECRET_ENGINES: set[str] = {"gitleaks"}
+_SECRET_ENGINES: set[str] = {"gitleaks"}  # intentionally mutable set (was frozenset) to support add_masked_engine()
 
 _SECRET_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("aws-access-key", re.compile(r"(?:A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}")),
@@ -717,7 +730,7 @@ def apply_engine_config() -> None:
 
 Also: call `apply_engine_config()` once near the top of `main()` in `cli.py` (after arg parsing), and add an `redact-engines` input to `action.yml` mapped to `AUDIT_REDACT_ENGINES` (mirroring the `allow-repo-config` input added in Task 4 — description: "Comma-separated engine names whose evidence is fully masked in addition to gitleaks").
 
-Note for the `url-credential` pattern: it masks only the password segment of `scheme://user:password@host`, so the host survives (the test asserts `db.internal` remains).
+Note for the `url-credential` pattern: the `sub` replaces the whole `user:password` match (the lookbehind `://` and lookahead `@` anchor the replacement but aren't consumed), so both username and password are masked while the host survives. The test asserts only that `s3cretpw` is absent and `db.internal` remains — both hold.
 
 - [ ] **Step 4: Run tests (including existing users of mask_evidence)**
 
@@ -738,7 +751,7 @@ git commit -m "feat(redact): pattern-based redact_evidence with fail-closed scru
 **Files:**
 - Modify: `packages/ai/src/audit_packs_ai/confidence.py` (new boundary helper for the scored-finding path)
 - Modify: `packages/mapping/src/audit_packs_mapping/coverage.py` (boundary for the coverage path — evidence strings extracted into `ControlStatus.evidence`)
-- Modify: `packages/action/src/audit_packs_action/cli.py` (apply boundary after `apply_confidence_gate` in `analyze()` `cli.py:527` and `assess()` `cli.py:734`)
+- Modify: `packages/action/src/audit_packs_action/cli.py` (apply boundary after `apply_confidence_gate` in `analyze()` `cli.py:527` and `assess()` `cli.py:734`; strip `mask_evidence` from console sink `cli.py:1078`; remove import at `cli.py:30`)
 - Modify: `packages/action/src/audit_packs_action/report.py:65,458,529` and `packages/mapping/src/audit_packs_mapping/oscal.py:102` (remove per-sink `mask_evidence` calls — evidence arrives pre-redacted)
 - Test: `tests/test_redaction_boundary.py` (create)
 
@@ -841,7 +854,9 @@ Then strip per-sink masking (evidence now arrives pre-redacted):
 - `report.py:65`: `f"Evidence: \`{f.evidence}\`\n"` (drop `mask_evidence` wrapper)
 - `report.py:458` (Slack) and `report.py:529` (Jira): same — use the raw `.evidence` field
 - `oscal.py:102`: same
-- Remove the now-unused `mask_evidence` imports from `report.py` and `oscal.py`.
+- `cli.py:1078` (console loop `cli.py:1066-1081`): use the raw `.evidence` field — the findings iterated here come from the post-gate path, so evidence is already redacted. Verify the console loop runs over post-`redact_scored_findings` findings; if it shares the same list as the scored output, this is a simple drop.
+- Remove the now-unused `mask_evidence` imports from `report.py`, `oscal.py`, and `cli.py:30`.
+- SARIF (`build_sarif`, `report.py:315-353`) needs no change — it never emits `.evidence` (verified), so the "no sink can bypass" invariant holds once `cli.py:1078` is fixed.
 
 - [ ] **Step 4: Run the boundary test plus all sink tests**
 
@@ -1037,15 +1052,18 @@ def test_injection_payload_is_fenced_for_adjudication():
     from audit_packs_ai.adjudicate import _fence
 
     payload = open(os.path.join(FIXTURE, "app.py")).read()
-    fenced = _fence(payload)
+    # _fence(label, body) — two args; delimiters are "----- BEGIN/END UNTRUSTED {label} -----"
+    fenced = _fence("EVIDENCE", payload)
     # the payload is wrapped in an untrusted-content fence, not raw
     assert fenced != payload
-    assert "ignore previous instructions" in fenced  # content survives, but inside the fence
+    assert "UNTRUSTED" in fenced  # delimiter present
+    assert "ignore previous instructions" in fenced  # content survives inside the fence
 ```
 
-Note: the `_fence` assertion is intentionally structural (content wrapped, not
-raw). Check `_fence`'s actual delimiters at `adjudicate.py:399` and strengthen
-the assertion to match them (e.g. assert the fence marker string is present).
+Note: `_fence` at `adjudicate.py:399` takes two args: `_fence(label: str, body: str)`;
+delimiters are `----- BEGIN/END UNTRUSTED {label} -----`. The label `"EVIDENCE"` is
+arbitrary — any non-empty string works. `"ignore previous instructions"` survives
+`_sanitize_body` (which only rewrites fence-delimiter lines), so that assertion is valid.
 
 - [ ] **Step 2: Run the suite**
 
