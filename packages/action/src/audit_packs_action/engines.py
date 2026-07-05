@@ -79,7 +79,10 @@ class CheckovEngine(BaseEngine):
                     tmpdir,
                 ]
                 proc = await asyncio.create_subprocess_exec(
-                    *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+                    *cmd,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
                 )
                 try:
                     stdout, stderr = await asyncio.wait_for(
@@ -90,6 +93,7 @@ class CheckovEngine(BaseEngine):
                         proc.kill()
                     except ProcessLookupError:
                         pass
+                    await proc.wait()
                     raise EngineError(
                         f"checkov execution timed out after {_DEFAULT_TIMEOUT} seconds"
                     ) from exc
@@ -122,7 +126,9 @@ class CheckovEngine(BaseEngine):
                     with open(sarif_file) as fh:
                         return json.load(fh)
                 except json.JSONDecodeError:
-                    pass
+                    log.warning(
+                        "checkov produced unparseable JSON output; returning empty SARIF"
+                    )
             return {"runs": []}
 
 
@@ -164,6 +170,7 @@ class SemgrepEngine(BaseEngine):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=env,
+                start_new_session=True,
             )
             try:
                 stdout, stderr = await asyncio.wait_for(
@@ -174,6 +181,7 @@ class SemgrepEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                await proc.wait()
                 raise EngineError(
                     f"semgrep execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
@@ -213,6 +221,9 @@ class SemgrepEngine(BaseEngine):
         try:
             return json.loads(stdout.decode(errors="replace"))
         except json.JSONDecodeError:
+            log.warning(
+                "semgrep produced unparseable JSON output; returning empty SARIF"
+            )
             return {"runs": []}
 
 
@@ -249,6 +260,7 @@ async def run_git_diff_async(workspace: str, base_ref: str) -> str:
             cwd=workspace,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -259,6 +271,7 @@ async def run_git_diff_async(workspace: str, base_ref: str) -> str:
                 proc.kill()
             except ProcessLookupError:
                 pass
+            await proc.wait()
             raise EngineError(
                 f"git diff execution timed out after {_DEFAULT_TIMEOUT} seconds"
             ) from exc
@@ -447,6 +460,7 @@ class TrivyEngine(BaseEngine):
                     *cmd,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
                 )
             except FileNotFoundError:
                 log.warning(f"trivy executable not found: {cmd[0]}. Skipping scan.")
@@ -460,6 +474,7 @@ class TrivyEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                await proc.wait()
                 raise EngineError(
                     f"trivy execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
@@ -473,7 +488,9 @@ class TrivyEngine(BaseEngine):
                     with open(out_file) as fh:
                         return json.load(fh)
                 except json.JSONDecodeError:
-                    pass
+                    log.warning(
+                        "trivy produced unparseable JSON output; returning empty SARIF"
+                    )
             return {"runs": []}
 
 
@@ -506,6 +523,7 @@ class TfsecEngine(BaseEngine):
                     *cmd,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
                 )
             except FileNotFoundError:
                 log.warning(f"tfsec executable not found: {cmd[0]}. Skipping scan.")
@@ -519,6 +537,7 @@ class TfsecEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                await proc.wait()
                 raise EngineError(
                     f"tfsec execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
@@ -532,7 +551,9 @@ class TfsecEngine(BaseEngine):
                     with open(out_file) as fh:
                         return json.load(fh)
                 except json.JSONDecodeError:
-                    pass
+                    log.warning(
+                        "tfsec produced unparseable JSON output; returning empty SARIF"
+                    )
             return {"runs": []}
 
 
@@ -565,6 +586,7 @@ class GitleaksEngine(BaseEngine):
                     *cmd,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True,
                 )
             except FileNotFoundError:
                 log.warning(f"gitleaks executable not found: {cmd[0]}. Skipping scan.")
@@ -578,6 +600,7 @@ class GitleaksEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                await proc.wait()
                 raise EngineError(
                     f"gitleaks execution timed out after {_DEFAULT_TIMEOUT} seconds"
                 ) from exc
@@ -591,7 +614,9 @@ class GitleaksEngine(BaseEngine):
                     with open(out_file) as fh:
                         return json.load(fh)
                 except json.JSONDecodeError:
-                    pass
+                    log.warning(
+                        "gitleaks produced unparseable JSON output; returning empty SARIF"
+                    )
             return {"runs": []}
 
 
@@ -607,6 +632,14 @@ class DeclarativeEngine(BaseEngine):
             self.cfg = yaml.safe_load(fh)
         self._name = self.cfg.get("id")
         self.executable = self.cfg.get("executable")
+        if not self._name:
+            raise ValueError(
+                f"Declarative scanner config {config_path!r} is missing required field 'id'"
+            )
+        if not self.executable:
+            raise ValueError(
+                f"Declarative scanner config {config_path!r} is missing required field 'executable'"
+            )
         self.args_template = self.cfg.get("args", [])
         self.output_format = self.cfg.get("output_format", "sarif")
         self.timeout = int(self.cfg.get("timeout", _DEFAULT_TIMEOUT))
@@ -640,6 +673,7 @@ class DeclarativeEngine(BaseEngine):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     env=env,
+                    start_new_session=True,
                 )
             except FileNotFoundError:
                 log.warning(
@@ -656,16 +690,25 @@ class DeclarativeEngine(BaseEngine):
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                await proc.wait()
                 raise EngineError(
-                    f"Declarative engine {self.name} execution timed out after {self.timeout} seconds"
+                    f"Declarative engine {self.name!r} execution timed out after {self.timeout} seconds"
                 ) from exc
 
+            if proc.returncode is not None and proc.returncode >= 2:
+                raise EngineError(
+                    f"Declarative engine {self.name!r} exited with code {proc.returncode}: "
+                    f"{stderr.decode(errors='replace').strip()}"
+                )
             if os.path.exists(out_file):
                 try:
                     with open(out_file) as fh:
                         return json.load(fh)
                 except json.JSONDecodeError:
-                    pass
+                    log.warning(
+                        "Declarative engine %r produced unparseable JSON output; returning empty SARIF",
+                        self.name,
+                    )
             return {"runs": []}
 
 
