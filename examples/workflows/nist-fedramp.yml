@@ -19,7 +19,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0
         id: audit
         with:
           frameworks: |

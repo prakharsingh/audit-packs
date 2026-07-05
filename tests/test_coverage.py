@@ -1,6 +1,7 @@
 """Tests for coverage.py — compute_coverage() pure logic."""
 
 import pathlib
+import yaml
 from audit_packs_core.models import Finding, ControlFinding, AssessmentStatus
 from audit_packs_mapping.coverage import compute_coverage
 
@@ -72,6 +73,35 @@ class TestComputeCoverage:
         frameworks = {s.framework for s in statuses}
         assert "nist-800-53" in frameworks
         assert "soc2" in frameworks
+
+    def test_zero_check_control_is_not_applicable(self, tmp_path):
+        # A control with no mappings (no automated checks) should be NOT_APPLICABLE,
+        # not PASS — claiming PASS with zero evidence is misleading.
+        pack_dir = tmp_path / "mini"
+        pack_dir.mkdir()
+        pack_yaml = {
+            "framework": "mini",
+            "title": "Mini Framework",
+            "controls": [
+                {
+                    "id": "CTRL-1",
+                    "title": "Has automated checks",
+                    "mappings": [{"engine": "checkov", "check_id": "CKV_TEST_1"}],
+                },
+                {
+                    "id": "CTRL-2",
+                    "title": "No automated checks",
+                    "mappings": [],
+                },
+            ],
+        }
+        (pack_dir / "controls.yaml").write_text(yaml.dump(pack_yaml))
+        statuses = compute_coverage([], str(tmp_path), ["mini"])
+        by_id = {s.control_id: s for s in statuses}
+        # CTRL-1 has a mapping but no findings → PASS
+        assert by_id["CTRL-1"].status == AssessmentStatus.PASS
+        # CTRL-2 has no mappings at all → NOT_APPLICABLE (not PASS)
+        assert by_id["CTRL-2"].status == AssessmentStatus.NOT_APPLICABLE
 
     def test_evidence_extracted_from_findings(self):
         f = Finding("CKV_AWS_19", "checkov", "main.tf", 5, "high", "msg", "my-evidence")

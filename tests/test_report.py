@@ -98,7 +98,7 @@ def test_build_comments_one_per_finding_with_control_tag():
             message="no encryption",
         )
     ]
-    comments = build_comments(scored, commit_sha="abc")
+    comments = build_comments(scored)
     assert len(comments) == 1
     c = comments[0]
     assert c["path"] == "main.tf"
@@ -314,7 +314,7 @@ def test_write_job_summary_noop_without_env(tmp_path):
 
 def test_build_comments_includes_framework_and_control():
     scored = [_scored_finding()]
-    comments = build_comments(scored, "abc123")
+    comments = build_comments(scored)
     assert len(comments) == 1
     assert "GDPR" in comments[0]["body"] or "gdpr" in comments[0]["body"].lower()
     assert "Art-32-a" in comments[0]["body"]
@@ -322,28 +322,28 @@ def test_build_comments_includes_framework_and_control():
 
 def test_build_comments_includes_score_percentage():
     scored = [_scored_finding(consensus_score=0.87)]
-    comments = build_comments(scored, "abc123")
+    comments = build_comments(scored)
     body = comments[0]["body"]
     assert "%" in body
 
 
 def test_build_comments_includes_score_breakdown():
     scored = [_scored_finding()]
-    comments = build_comments(scored, "abc123")
+    comments = build_comments(scored)
     body = comments[0]["body"]
     assert "rule" in body and "evidence" in body and "consensus" in body
 
 
 def test_build_comments_includes_rationale():
     scored = [_scored_finding()]
-    comments = build_comments(scored, "abc123")
+    comments = build_comments(scored)
     body = comments[0]["body"]
     assert "GDPR Art. 32(a)" in body
 
 
 def test_build_comments_excludes_suppressed():
     scored = [_scored_finding(surfaced=False)]
-    comments = build_comments(scored, "abc123")
+    comments = build_comments(scored)
     assert comments == []
 
 
@@ -366,3 +366,40 @@ def test_build_summary_comment_shows_score_formula():
     summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
     assert "0.20" in summary or "rule" in summary
     assert "Threshold" in summary or "threshold" in summary.lower()
+
+
+# ---------------------------------------------------------------------------
+# mask_evidence
+# ---------------------------------------------------------------------------
+
+
+def test_secret_evidence_masked():
+    from audit_packs_core.redact import mask_evidence
+
+    raw = "AKIAIOSFODNN7EXAMPLE"
+    masked = mask_evidence("gitleaks", raw)
+    assert raw not in masked
+    assert "fingerprint" in masked
+
+
+def test_secret_evidence_fingerprint_stable():
+    """Same evidence → same fingerprint (deterministic)."""
+    from audit_packs_core.redact import mask_evidence
+
+    raw = "AKIAIOSFODNN7EXAMPLE"
+    assert mask_evidence("gitleaks", raw) == mask_evidence("gitleaks", raw)
+
+
+def test_non_secret_evidence_passthrough():
+    from audit_packs_core.redact import mask_evidence
+
+    evidence = "ssl_context.verify = False"
+    assert mask_evidence("semgrep", evidence) == evidence
+    assert mask_evidence("checkov", evidence) == evidence
+
+
+def test_empty_evidence_passthrough():
+    from audit_packs_core.redact import mask_evidence
+
+    assert mask_evidence("gitleaks", "") == ""
+    assert mask_evidence("gitleaks", None) is None  # type: ignore[arg-type]

@@ -88,10 +88,8 @@ controls:
   - SC-7
   evidence_requirements: []
 - id: CC6.4
-  title: Logical Access — Authentication
-  maps_to:
-  - IA-2
-  - IA-5
+  title: Physical and Environmental Access Restrictions
+  assessment: manual
   evidence_requirements: []
 - id: CC6.5
   title: Logical Access — Credential Disposal
@@ -99,16 +97,14 @@ controls:
   - IA-5
   evidence_requirements: []
 - id: CC6.6
-  title: Transmission Security
+  title: Logical Access — Boundary Protection from External Threats
   maps_to:
-  - SC-8
-  - SC-13
+  - SC-7
   evidence_requirements: []
 - id: CC6.7
-  title: Logical Access — Least Privilege
+  title: Authorized Transmission and Movement of Information
   maps_to:
-  - AC-3
-  - AC-6
+  - SC-8
   evidence_requirements: []
 - id: CC6.8
   title: Malware and Unauthorized Software Protection
@@ -163,9 +159,8 @@ controls:
   assessment: manual
   evidence_requirements: []
 - id: A1.1
-  title: Availability — Denial of Service Protection
-  maps_to:
-  - SC-5
+  title: Availability — Capacity Management
+  assessment: manual
   evidence_requirements: []
 - id: A1.2
   title: Availability — Boundary and Environmental Controls

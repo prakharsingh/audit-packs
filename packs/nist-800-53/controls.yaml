@@ -61,7 +61,7 @@ controls:
   - engine: semgrep
     check_id: tls-enabled-false
   - engine: ast
-    check_id: AST-004
+    check_id: AST-001
   - engine: trivy
     check_id: AVD-AWS-0020
   - engine: trivy
@@ -106,6 +106,8 @@ controls:
     check_id: CKV_AWS_145
   - engine: semgrep
     check_id: weak-cipher
+  - engine: semgrep
+    check_id: pii-variable-name
   - engine: dataflow-agent
     check_id: DFA-001
   - engine: fedramp-agent
@@ -141,8 +143,6 @@ controls:
     check_id: CKV_AWS_189
   - engine: checkov
     check_id: CKV_AWS_211
-  - engine: semgrep
-    check_id: pii-variable-name
   - engine: dataflow-agent
     check_id: DFA-001
   - engine: gdpr-agent
@@ -206,7 +206,7 @@ controls:
   - engine: hipaa-agent
     check_id: HIPAA-002
   - engine: ast
-    check_id: AST-002
+    check_id: AST-004
   evidence_requirements: []
 - id: AC-6
   title: Least Privilege
@@ -420,4 +420,12 @@ controls:
     check_id: CKV_AWS_149
   - engine: checkov
     check_id: CKV_AWS_32
+  evidence_requirements: []
+- id: SI-10
+  title: Information Input Validation
+  supported_scanners:
+  - ast
+  mappings:
+  - engine: ast
+    check_id: AST-002
   evidence_requirements: []

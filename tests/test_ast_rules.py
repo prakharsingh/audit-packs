@@ -119,6 +119,82 @@ def get_profile():
 
 
 # Test run_ast_rules Integration
+# False-positive regression tests for D.6 heuristic fixes
+
+
+def test_ast_003_no_fp_on_plain_user_variable():
+    # "user" as a variable name without a PII class must not fire
+    code = """
+def handle_request():
+    user = get_user_from_db()
+    logging.info(user)
+"""
+    tree = ast.parse(code)
+    findings = logging_pii.detect(tree, code, "test.py")
+    assert len(findings) == 0
+
+
+def test_ast_004_no_fp_on_bare_get_decorator():
+    # @get_user_data is a plain Name decorator, not app.get(...)
+    code = """
+@get_user_data
+def fetch():
+    return {"ssn": "123"}
+"""
+    tree = ast.parse(code)
+    findings = public_endpoint_pii.detect(tree, code, "test.py")
+    assert len(findings) == 0
+
+
+def test_ast_004_still_fires_on_app_get():
+    # app.get("/path") IS a route decorator — must still fire
+    code = """
+@app.get("/profile")
+def get_profile():
+    return {"ssn": "123-45-678"}
+"""
+    tree = ast.parse(code)
+    findings = public_endpoint_pii.detect(tree, code, "test.py")
+    assert len(findings) == 1
+
+
+def test_ast_002_detects_concat_sql():
+    # String concatenation with + should be flagged
+    code = """
+def query_user(request):
+    user_id = request.args.get("id")
+    db.execute("SELECT * FROM users WHERE id = " + user_id)
+"""
+    tree = ast.parse(code)
+    findings = db_user_input.detect(tree, code, "test.py")
+    assert len(findings) == 1
+    assert findings[0]["ruleId"] == "AST-002"
+
+
+def test_ast_002_detects_session_execute():
+    # session.execute should be treated the same as db.execute
+    code = """
+def query_user(request):
+    user_id = request.args.get("id")
+    session.execute(f"SELECT * FROM users WHERE id = {user_id}")
+"""
+    tree = ast.parse(code)
+    findings = db_user_input.detect(tree, code, "test.py")
+    assert len(findings) == 1
+
+
+def test_ast_002_no_fp_on_request_prefix():
+    # A parameter named "request_id" (contains "request") must not pollute user_vars
+    code = """
+def admin_query(request_id):
+    db.execute(f"SELECT * FROM audit WHERE id = {request_id}")
+"""
+    tree = ast.parse(code)
+    findings = db_user_input.detect(tree, code, "test.py")
+    # request_id is NOT in user_vars since it's not exactly "request"
+    assert len(findings) == 0
+
+
 def test_run_ast_rules_integration():
     with tempfile.TemporaryDirectory() as tmpdir:
         code = """

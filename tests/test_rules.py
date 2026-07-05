@@ -35,9 +35,9 @@ class TestRuleStructure:
 
     def test_at_least_four_rule_files(self):
         yamls = list(RULES_DIR.glob("*.yaml"))
-        assert (
-            len(yamls) >= 4
-        ), f"Expected at least 4 rule files, found {len(yamls)}: {yamls}"
+        assert len(yamls) >= 4, (
+            f"Expected at least 4 rule files, found {len(yamls)}: {yamls}"
+        )
 
     def test_each_rule_file_has_rules_key(self):
         for f in RULES_DIR.glob("*.yaml"):
@@ -50,9 +50,9 @@ class TestRuleStructure:
             data = yaml.safe_load(f.read_text()) or {}
             for rule in data.get("rules", []):
                 for field in ("id", "languages", "message", "severity"):
-                    assert (
-                        field in rule
-                    ), f"Rule {rule.get('id', '?')} in {f.name} missing '{field}'"
+                    assert field in rule, (
+                        f"Rule {rule.get('id', '?')} in {f.name} missing '{field}'"
+                    )
 
     def test_all_semgrep_ids_in_nist_pack_have_a_rule_file(self):
         """Every semgrep rule id referenced in nist-800-53.yaml must exist in rules/."""
@@ -61,7 +61,9 @@ class TestRuleStructure:
         for f in RULES_DIR.glob("*.yaml"):
             authored_ids.update(_load_rule_ids(f))
         missing = nist_semgrep_ids - authored_ids
-        assert not missing, f"These semgrep ids appear in nist-800-53.yaml but have no rule file: {missing}"
+        assert not missing, (
+            f"These semgrep ids appear in nist-800-53.yaml but have no rule file: {missing}"
+        )
 
     def test_all_rule_file_ids_appear_in_nist_pack(self):
         """Every semgrep rule id in rules/ must appear in nist-800-53.yaml (forward direction)."""
@@ -84,9 +86,9 @@ class TestSpecificRules:
 
     def test_hardcoded_credential_rule_exists_and_maps_to_ia5(self):
         mapping = _nist_semgrep_ids()
-        assert (
-            "hardcoded-credential" in mapping
-        ), "hardcoded-credential not found in nist-800-53.yaml"
+        assert "hardcoded-credential" in mapping, (
+            "hardcoded-credential not found in nist-800-53.yaml"
+        )
         assert mapping["hardcoded-credential"] == "IA-5"
 
     def test_no_tls_verify_rule_exists_and_maps_to_sc8(self):
@@ -96,14 +98,14 @@ class TestSpecificRules:
 
     def test_missing_audit_log_rule_exists_and_maps_to_au3(self):
         mapping = _nist_semgrep_ids()
-        assert (
-            "missing-audit-log" in mapping
-        ), "missing-audit-log not found in nist-800-53.yaml"
+        assert "missing-audit-log" in mapping, (
+            "missing-audit-log not found in nist-800-53.yaml"
+        )
         assert mapping["missing-audit-log"] == "AU-3"
 
     def test_overpermissive_iam_rule_exists_and_maps_to_ac6(self):
         mapping = _nist_semgrep_ids()
-        assert (
-            "overpermissive-iam" in mapping
-        ), "overpermissive-iam not found in nist-800-53.yaml"
+        assert "overpermissive-iam" in mapping, (
+            "overpermissive-iam not found in nist-800-53.yaml"
+        )
         assert mapping["overpermissive-iam"] == "AC-6"

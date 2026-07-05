@@ -142,6 +142,123 @@ resource "aws_s3_bucket" "data" {
     assert "FEDRAMP-002" in rule_ids
 
 
+# ---------------------------------------------------------------------------
+# C.6: FedRAMP cipher regex word-boundary fix
+# ---------------------------------------------------------------------------
+
+
+def test_fedramp_cipher_no_false_positive_on_description():
+    """'description' must NOT trigger FEDRAMP-001 — it contains 'des' as a substring."""
+    code = 'description = "This resource handles encryption settings"\n'
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" not in rule_ids, (
+        "'description' should not match the cipher regex (word-boundary missing)"
+    )
+
+
+def test_fedramp_cipher_no_false_positive_on_password():
+    """'password' must NOT trigger FEDRAMP-001 — it contains 'des' as a suffix."""
+    code = 'password = "hunter2"\n'
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" not in rule_ids, (
+        "'password' should not match the cipher regex (word-boundary missing)"
+    )
+
+
+def test_fedramp_cipher_detects_3des_word():
+    """'3DES' as a standalone token must trigger FEDRAMP-001."""
+    code = 'cipher_suite = "3DES"\n'
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" in rule_ids
+
+
+def test_fedramp_cipher_detects_des_word():
+    """'DES' as a standalone cipher name must trigger FEDRAMP-001."""
+    code = 'cipher = "DES"\n'
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" in rule_ids
+
+
+def test_fedramp_cipher_detects_rc4():
+    code = 'ssl_cipher = "RC4-MD5"\n'
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" in rule_ids
+
+
+def test_fedramp_cipher_detects_tls_v1_1():
+    code = "protocol_version = TLS_v1_1\n"
+    agent = FedRAMPAgent()
+    sarif = agent.detect({"main.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "FEDRAMP-001" in rule_ids
+
+
+# ---------------------------------------------------------------------------
+# C.6: HIPAA-002 wildcard regex fix
+# ---------------------------------------------------------------------------
+
+
+def test_hipaa_wildcard_matches_json_array_resource():
+    """'Resource': ['*'] (array form) must trigger HIPAA-002."""
+    code = """# patient health record handler
+{
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "*",
+      "Resource": ["*"]
+    }
+  ]
+}
+"""
+    agent = HIPAAAgent()
+    sarif = agent.detect({"policy.json": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "HIPAA-002" in rule_ids, (
+        "JSON 'Resource': ['*'] array form should trigger HIPAA-002"
+    )
+
+
+def test_hipaa_wildcard_no_false_positive_resourced_word():
+    """The word 'resourced' must NOT trigger HIPAA-002 (was a typo in old regex)."""
+    code = "# patient data is properly resourced and tagged\n"
+    agent = HIPAAAgent()
+    sarif = agent.detect({"notes.py": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "HIPAA-002" not in rule_ids, (
+        "'resourced' should not match the wildcard regex"
+    )
+
+
+def test_hipaa_wildcard_matches_hcl_resources_star():
+    """HCL 'resources = ["*"]' must trigger HIPAA-002."""
+    code = """# handles patient health info
+resource "aws_iam_policy" "phi_access" {
+  policy = jsonencode({
+    Statement = [{
+      Effect    = "Allow"
+      Action    = ["*"]
+      resources = ["*"]
+    }]
+  })
+}
+"""
+    agent = HIPAAAgent()
+    sarif = agent.detect({"iam.tf": code})
+    rule_ids = {r["ruleId"] for r in sarif["runs"][0]["results"]}
+    assert "HIPAA-002" in rule_ids
+
+
 def test_org_policy_agent_custom_rules():
     with tempfile.TemporaryDirectory() as tmpdir:
         org_policy_data = {

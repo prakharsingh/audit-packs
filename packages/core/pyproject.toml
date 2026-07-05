@@ -1,10 +1,10 @@
 [project]
 name = "audit-packs-core"
-version = "0.1.1"
+version = "0.5.6"
 description = "Core models, normalization, diff, and data-flow primitives for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"
 dependencies = ["PyYAML>=6.0"]
 
 [build-system]

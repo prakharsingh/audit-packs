@@ -20,6 +20,14 @@ rules:
                       ...
                       logging.$METHOD(...)
                       ...
+              - pattern-not: |
+                  def $FUNC(...):
+                      ...
+                      $LOG.$METHOD(...)
+                      ...
+              - metavariable-not-regex:
+                  metavariable: $LOG
+                  regex: '(?i)(log|logger|audit)'
           # Password change without logging
           - patterns:
               - pattern: |
@@ -32,6 +40,14 @@ rules:
                       ...
                       logging.$METHOD(...)
                       ...
+              - pattern-not: |
+                  def $FUNC(...):
+                      ...
+                      $LOG.$METHOD(...)
+                      ...
+              - metavariable-not-regex:
+                  metavariable: $LOG
+                  regex: '(?i)(log|logger|audit)'
           # Admin action without logging
           - patterns:
               - pattern: |
@@ -47,3 +63,12 @@ rules:
                       ...
                       logging.$METHOD(...)
                       ...
+              - pattern-not: |
+                  @$DECORATOR
+                  def $FUNC(...):
+                      ...
+                      $LOG.$METHOD(...)
+                      ...
+              - metavariable-not-regex:
+                  metavariable: $LOG
+                  regex: '(?i)(log|logger|audit)'

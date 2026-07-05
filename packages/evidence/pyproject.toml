@@ -1,11 +1,11 @@
 [project]
 name = "audit-packs-evidence"
-version = "0.1.1"
+version = "0.5.6"
 description = "Evidence enrichment and detection agents for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.11"
-dependencies = ["audit-packs-core>=0.1.1", "requests>=2.31"]
+requires-python = ">=3.11.4"
+dependencies = ["audit-packs-core>=0.5.6", "requests>=2.31", "PyYAML>=6.0"]
 
 [build-system]
 requires = ["setuptools>=68"]

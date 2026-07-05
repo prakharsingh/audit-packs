@@ -1,4 +1,8 @@
+import logging
+
 from audit_packs_core.models import Finding, PathNode
+
+log = logging.getLogger(__name__)
 
 _LEVEL_TO_SEVERITY = {
     "error": "high",
@@ -40,18 +44,26 @@ def _extract_evidence_path(result: dict) -> tuple[PathNode, ...]:
 
 
 def _normalize_rule_id(rule_id: str, engine: str) -> str:
-    """Strip dotted namespace prefix from semgrep rule IDs (e.g. 'org.foo.bar' → 'bar').
+    """Strip leading namespace from semgrep rule IDs, keeping the last two segments.
 
-    Only applied for semgrep because other engines (checkov, codeql, ast) use their
-    own ID schemes and stripping would break pack lookups or collapse distinct rules.
+    e.g. 'org.rules.no-tls-verify' → 'rules.no-tls-verify'
+         'no-tls-verify'           → 'no-tls-verify'
+
+    Keeping two segments instead of one prevents collisions between rules that share
+    a final segment but differ in their sub-namespace (e.g. 'python.no-tls-verify'
+    vs 'go.no-tls-verify' would both collapse to 'no-tls-verify' with single-segment
+    stripping). Only applied for semgrep — other engines use their own ID schemes.
     """
     if engine == "semgrep" and "." in rule_id:
-        return rule_id.split(".")[-1]
+        parts = rule_id.split(".")
+        return ".".join(parts[-2:])
     return rule_id
 
 
 def sarif_to_findings(sarif: dict, engine: str) -> list[Finding]:
     findings: list[Finding] = []
+    # Track raw_id → normalized_id to warn on collisions within this SARIF run.
+    _seen: dict[str, str] = {}
     for run in sarif.get("runs", []):
         for res in run.get("results", []):
             locs = res.get("locations", [])
@@ -70,6 +82,16 @@ def sarif_to_findings(sarif: dict, engine: str) -> list[Finding]:
 
             raw_id = res.get("ruleId", "")
             check_id = _normalize_rule_id(raw_id, engine)
+            if raw_id and check_id in _seen and _seen[check_id] != raw_id:
+                log.warning(
+                    "Rule ID collision after normalization: %r and %r both map to %r "
+                    "(engine=%s). Findings may be misattributed.",
+                    _seen[check_id],
+                    raw_id,
+                    check_id,
+                    engine,
+                )
+            _seen[check_id] = raw_id
 
             findings.append(
                 Finding(

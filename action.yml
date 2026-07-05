@@ -38,11 +38,11 @@ inputs:
     default: ""
 
   adversarial-model:
-    description: "Override the adversarial role's model (sets ADVERSARIAL_MODEL env)."
+    description: "Override the challenger role's model (sets CHALLENGER_MODEL env)."
     default: ""
 
   judge-model:
-    description: "Override the judge role's model (sets JUDGE_MODEL env)."
+    description: "Override the consensus role's model (sets CONSENSUS_MODEL env)."
     default: ""
 
   codeql-sarif:
@@ -110,19 +110,15 @@ inputs:
 outputs:
   oscal-path:
     description: "Workspace-relative path to the OSCAL JSON output file."
-    value: "oscal.json"
 
   coverage-md-path:
     description: "Workspace-relative path to the Markdown coverage matrix."
-    value: "coverage.md"
 
   coverage-html-path:
     description: "Workspace-relative path to the HTML coverage matrix."
-    value: "coverage.html"
 
   sarif-path:
     description: "Workspace-relative path to the aggregate SARIF file."
-    value: "audit-packs.sarif"
 
 runs:
   using: "docker"
@@ -134,8 +130,8 @@ runs:
     AUDIT_MODELS_CONFIG:  ${{ inputs.models-config }}
     DETECTOR_MODEL:       ${{ inputs.detector-model }}
     VERIFIER_MODEL:       ${{ inputs.verifier-model }}
-    ADVERSARIAL_MODEL:    ${{ inputs.adversarial-model }}
-    JUDGE_MODEL:          ${{ inputs.judge-model }}
+    CHALLENGER_MODEL:     ${{ inputs.adversarial-model }}
+    CONSENSUS_MODEL:      ${{ inputs.judge-model }}
     FAIL_ON:              ${{ inputs.fail-on }}
     BASE_REF:             ${{ inputs.base-ref }}
     SCAN_MODE:            ${{ inputs.scan-mode }}

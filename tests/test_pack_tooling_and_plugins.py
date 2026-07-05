@@ -1,8 +1,18 @@
+import io
 import os
+import tarfile
 import tempfile
+
+import pytest
 import yaml
+
+from audit_packs_action.cli import (
+    handle_pack_subcommand,
+    pack_init,
+    pack_install,
+    pack_validate,
+)
 from audit_packs_action.engines import DeclarativeEngine
-from audit_packs_action.cli import pack_init, pack_validate, handle_pack_subcommand
 
 
 def test_declarative_engine_loading():
@@ -73,3 +83,58 @@ def test_pack_publish_and_install():
         assert os.path.exists(installed_pack_path)
         assert os.path.exists(os.path.join(installed_pack_path, "controls.yaml"))
         assert os.path.exists(os.path.join(installed_pack_path, "metadata.json"))
+
+
+# ---------------------------------------------------------------------------
+# A.5: tar traversal + framework path sanitisation
+# ---------------------------------------------------------------------------
+
+
+def test_safe_framework_rejects_traversal():
+    from audit_packs_action.cli import _safe_framework
+
+    for bad in ("../evil", "/abs/path", "a/b", "..", "with space", ""):
+        with pytest.raises(ValueError):
+            _safe_framework(bad)
+    assert _safe_framework("pci-dss") == "pci-dss"
+    assert _safe_framework("nist800") == "nist800"
+
+
+def test_pack_install_rejects_traversal_tar(tmp_path):
+    """A tarball with a ../ member must not escape the extract dir."""
+    tb = tmp_path / "evil.tar.gz"
+    with tarfile.open(str(tb), "w:gz") as tar:
+        data = b"framework: x\ncontrols: []\n"
+        info = tarfile.TarInfo("../escape.yaml")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    # pack_install should exit cleanly (no valid controls.yaml after safe extract)
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    rc = pack_install(str(tb), str(out_dir))
+    # Either the traversal was blocked and controls.yaml wasn't found (rc=1),
+    # or Python's filter="data" silently dropped it.
+    assert not (tmp_path / "escape.yaml").exists(), "tar traversal escaped extract dir"
+    assert rc == 1  # no valid controls.yaml inside the pack → clean failure
+
+
+def test_pack_install_rejects_http_source():
+    """Insecure http:// sources must be rejected without a network call."""
+    rc = pack_install("http://evil.example.com/pack.tar.gz", output_dir="/tmp/unused")
+    assert rc == 1
+
+
+def test_pack_install_rejects_unsafe_framework_id(tmp_path):
+    """A pack whose controls.yaml has a path-traversal framework id must be rejected."""
+    tb = tmp_path / "bad.tar.gz"
+    controls_yaml = b"framework: '../escape'\ncontrols: []\n"
+    with tarfile.open(str(tb), "w:gz") as tar:
+        info = tarfile.TarInfo("controls.yaml")
+        info.size = len(controls_yaml)
+        tar.addfile(info, io.BytesIO(controls_yaml))
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    rc = pack_install(str(tb), str(out_dir))
+    assert rc == 1  # unsafe framework id rejected
+    # Ensure nothing was written outside the install dir
+    assert not (tmp_path / "escape").exists()

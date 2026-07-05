@@ -1,13 +1,24 @@
 import html
+import importlib.metadata
 import json
 import os
+
 import requests
 from audit_packs_core.models import (
+    AssessmentStatus,
     ControlFinding,
     ControlStatus,
-    AssessmentStatus,
     severity_rank,
 )
+from audit_packs_core.redact import mask_evidence
+
+
+def _driver_version() -> str:
+    try:
+        return importlib.metadata.version("audit-packs-action")
+    except importlib.metadata.PackageNotFoundError:
+        return "0.0.0"
+
 
 # Status display helpers
 _STATUS_ICON = {
@@ -25,7 +36,7 @@ _SARIF_LEVEL = {
 }
 
 
-def build_comments(scored_findings: list, commit_sha: str) -> list[dict]:
+def build_comments(scored_findings: list) -> list[dict]:
     """Build PR review comments for surfaced ScoredFindings."""
     comments = []
     for sf in scored_findings:
@@ -51,7 +62,7 @@ def build_comments(scored_findings: list, commit_sha: str) -> list[dict]:
             f"- Severity: `{f.severity}`  |  Engine: `{f.engine}` (`{f.check_id}`)\n"
             f"- Finding: {f.message}\n"
             f"- Score breakdown: {breakdown}\n"
-            f"Evidence: `{f.evidence}`\n"
+            f"Evidence: `{mask_evidence(f.engine, f.evidence)}`\n"
             f"Rationale: {result.rationale}"
         )
         comments.append({"path": f.file, "line": f.line, "side": "RIGHT", "body": body})
@@ -161,13 +172,19 @@ def _coverage_md(statuses: list[ControlStatus]) -> str:
         n_pass = sum(1 for s in fw_statuses if s.status == AssessmentStatus.PASS)
         n_fail = sum(1 for s in fw_statuses if s.status == AssessmentStatus.FAIL)
         n_manual = sum(1 for s in fw_statuses if s.status == AssessmentStatus.MANUAL)
+        n_na = sum(
+            1 for s in fw_statuses if s.status == AssessmentStatus.NOT_APPLICABLE
+        )
         n_total = len(fw_statuses)
 
         lines.append(f"## {fw} — Control Coverage\n")
-        lines.append(
-            f"**Summary:** {n_pass} ✅ PASS · {n_fail} ❌ FAIL · "
-            f"{n_manual} 📋 MANUAL · {n_total} total\n"
+        summary = (
+            f"**Summary:** {n_pass} ✅ PASS · {n_fail} ❌ FAIL · {n_manual} 📋 MANUAL"
         )
+        if n_na:
+            summary += f" · {n_na} ➖ N/A"
+        summary += f" · {n_total} total"
+        lines.append(summary + "\n")
         lines.append("| Control | Title | Status | Checks | Findings |")
         lines.append("|---------|-------|--------|--------|----------|")
         for s in fw_statuses:
@@ -343,7 +360,7 @@ def build_sarif(control_findings: list[ControlFinding]) -> dict:
                 "tool": {
                     "driver": {
                         "name": "audit-packs",
-                        "version": "1.0.0",
+                        "version": _driver_version(),
                         "informationUri": "https://github.com/prakharsingh/audit-packs",
                         "rules": list(rules.values()),
                     }
@@ -438,7 +455,7 @@ def post_slack_message(
                             f"  Severity: `{f.severity}` | Engine: `{f.engine}`\n"
                             f"  File: `{f.file}:{f.line}`\n"
                             f"  Finding: {f.message}\n"
-                            f"  Evidence: `{f.evidence}`"
+                            f"  Evidence: `{mask_evidence(f.engine, f.evidence)}`"
                         ),
                     },
                 }
@@ -509,7 +526,7 @@ def create_jira_issue(
                 f"- [{cf.framework.upper()} / {cf.control_id}] {cf.control_title} ({f.severity})\n"
                 f"  File: {f.file}:{f.line}\n"
                 f"  Message: {f.message}\n"
-                f"  Evidence: {f.evidence}\n\n"
+                f"  Evidence: {mask_evidence(f.engine, f.evidence)}\n\n"
             )
         issue_summary = f"Compliance Audit Failure: {len(surfaced)} findings detected"
     else:

@@ -9,14 +9,14 @@ controls:
   - SC-7
   - AC-3
   evidence_requirements: []
-- id: Req-3.4
-  title: Render PAN Unreadable Anywhere It Is Stored
+- id: Req-3.5.1
+  title: Primary Account Number Is Rendered Unreadable Anywhere It Is Stored
   maps_to:
   - SC-13
   - SC-28
   evidence_requirements: []
-- id: Req-4.1
-  title: Strong Cryptography for Data in Transit
+- id: Req-4.2.1
+  title: Strong Cryptography for All Transmission of Account Data
   maps_to:
   - SC-8
   - SC-13
@@ -42,8 +42,8 @@ controls:
   maps_to:
   - AU-2
   evidence_requirements: []
-- id: Req-6.4
-  title: Address Common Security Vulnerabilities
+- id: Req-6.2.4
+  title: Address Common Software Attack Techniques
   maps_to:
   - SC-7
   - SC-8

@@ -15,6 +15,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from audit_packs_core.models import AssessmentStatus, ControlStatus
+from audit_packs_core.redact import mask_evidence
 
 
 def _now_iso() -> str:
@@ -74,6 +75,7 @@ def _metadata() -> dict:
 
 def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
     findings = []
+    observations = []
     control_selections: list[dict] = []
 
     # Separate by status to build both the reviewed-controls list and findings
@@ -84,6 +86,26 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
     for cs in statuses:
         if cs.status == AssessmentStatus.FAIL:
             for cf in cs.findings:
+                # Build the observation at result level (OSCAL §§ 4.5.3)
+                obs_uuid = _uuid()
+                observations.append(
+                    {
+                        "uuid": obs_uuid,
+                        "description": (
+                            f"Engine: {cf.finding.engine} ({cf.finding.check_id}) "
+                            f"— {cf.finding.file}:{cf.finding.line}"
+                        ),
+                        "props": [
+                            {"name": "severity", "value": cf.finding.severity},
+                            {
+                                "name": "evidence",
+                                "value": mask_evidence(
+                                    cf.finding.engine, cf.finding.evidence
+                                ),
+                            },
+                        ],
+                    }
+                )
                 findings.append(
                     {
                         "uuid": _uuid(),
@@ -97,17 +119,8 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
                                 "reason": "fail",
                             },
                         },
-                        "related-observations": [
-                            {
-                                "observation-uuid": _uuid(),
-                                "description": (
-                                    f"Engine: {cf.finding.engine} ({cf.finding.check_id}) "
-                                    f"— {cf.finding.file}:{cf.finding.line}"
-                                ),
-                                "evidence": cf.finding.evidence,
-                                "severity": cf.finding.severity,
-                            }
-                        ],
+                        # related-observations MUST contain ONLY observation-uuid (OSCAL spec)
+                        "related-observations": [{"observation-uuid": obs_uuid}],
                     }
                 )
         elif cs.status == AssessmentStatus.MANUAL:
@@ -129,16 +142,21 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
                             "reason": "manual-evidence-required",
                         },
                     },
-                    "related-observations": [],
+                    # related-observations omitted for manual controls (no automated
+                    # observation to reference); emitting [] fails strict validators.
                 }
             )
 
-    return {
+    result: dict = {
         "uuid": _uuid(),
         "title": framework,
         "description": f"Assessment results for {framework}",
+        "start": _now_iso(),
         "reviewed-controls": {
             "control-selections": control_selections,
         },
         "findings": findings,
     }
+    if observations:
+        result["observations"] = observations
+    return result

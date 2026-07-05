@@ -48,6 +48,6 @@ def test_docker_image_smoke():
     print("STDERR:")
     print(res.stderr)
 
-    assert (
-        res.returncode == 0
-    ), f"Docker smoke test script failed with exit code {res.returncode}"
+    assert res.returncode == 0, (
+        f"Docker smoke test script failed with exit code {res.returncode}"
+    )

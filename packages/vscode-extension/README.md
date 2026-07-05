@@ -28,6 +28,8 @@ This extension executes `audit-packs` checks locally, parsing and presenting the
 *   **Interactive Setup (`--init`):** Bootstrap your configuration file using a CLI wizard run directly from VS Code.
 *   **AI Consensus Filter:** Leverages the `audit-packs` AI consensus adjudication engine to filter false-positive scanner alerts.
 
+> **Workspace Trust required.** This extension runs a scan process with parameters derived from workspace settings (`.vscode/settings.json`). Scans are silently skipped in [untrusted workspaces](https://code.visualstudio.com/docs/editor/workspace-trust) — open the folder as trusted to enable scanning.
+
 ---
 
 ## 📥 Installation

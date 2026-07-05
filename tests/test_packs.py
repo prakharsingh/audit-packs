@@ -340,3 +340,24 @@ def test_nist_agent_wildcard_mapping_to_si2_and_cc74():
     )
     assert len(cfs_soc2) >= 1
     assert any(cf.control_id == "CC7.4" for cf in cfs_soc2)
+
+
+def test_iter_controls_missing_crosswalk_returns_empty(tmp_path, capsys):
+    """iter_controls should return [] and warn when crosswalk pack is missing."""
+    import yaml
+
+    pack_dir = tmp_path / "orphan"
+    pack_dir.mkdir()
+    (pack_dir / "controls.yaml").write_text(
+        yaml.dump(
+            {
+                "framework": "orphan",
+                "crosswalk": "does-not-exist",
+                "controls": [{"id": "O-1", "title": "T", "maps_to": ["SC-1"]}],
+            }
+        )
+    )
+    result = iter_controls(str(tmp_path), "orphan")
+    assert result == [], "should return empty list when crosswalk is missing"
+    captured = capsys.readouterr()
+    assert "does-not-exist" in captured.err

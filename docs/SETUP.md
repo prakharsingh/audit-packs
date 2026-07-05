@@ -15,7 +15,7 @@ Before running `audit-packs`, make sure you have the following installed on your
 3. **OSS Scanners** (on your system `PATH`):
    - **Checkov** (`pip install checkov`)
    - **Semgrep** (`pip install semgrep`)
-   - **Trivy** (Optional, $\ge$ v0.69.2)
+   - **Trivy** (Optional, ≥ v0.69.2)
    - **tfsec** (Optional)
    - **gitleaks** (Optional)
 
@@ -206,7 +206,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0
         with:
           frameworks: nist-800-53,soc2
           fail-on: high

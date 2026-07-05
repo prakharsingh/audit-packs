@@ -2,6 +2,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from audit_packs_action.engines import EngineError
 
 from audit_packs_action.engines import GitleaksEngine, run_gitleaks
 from audit_packs_core.normalize import sarif_to_findings
@@ -108,7 +109,7 @@ def test_gitleaks_exit_code_126_raises():
 
     engine = GitleaksEngine()
     with patch("asyncio.create_subprocess_exec", side_effect=_bad):
-        with pytest.raises(RuntimeError, match="gitleaks exited with code 126"):
+        with pytest.raises(EngineError, match="gitleaks exited with code 126"):
             engine.run_scan("/tmp/target", {})
 
 
@@ -151,3 +152,21 @@ def test_gitleaks_filenotfound_returns_empty():
     ):
         result = engine.run_scan("/tmp/target", {})
     assert result == {"runs": []}
+
+
+def test_gitleaks_cmd_includes_redact():
+    """gitleaks must always pass --redact so raw secrets never appear in SARIF output."""
+    engine = GitleaksEngine()
+    captured = {}
+
+    async def _capture(*args, **kwargs):
+        captured["cmd"] = args
+        raise FileNotFoundError  # short-circuit after capturing argv
+
+    with patch("asyncio.create_subprocess_exec", side_effect=_capture):
+        engine.run_scan("/tmp/target", {})
+
+    assert captured, "subprocess was never called"
+    assert "--redact" in captured["cmd"], (
+        f"--redact missing from gitleaks argv: {captured['cmd']}"
+    )

@@ -2,9 +2,19 @@ rules:
   - id: weak-cipher
     languages: [python]
     severity: ERROR
-    message: Weak/broken cipher (DES/RC4/MD5) used; violates cryptographic protection control.
+    message: >
+      Weak or broken cipher/hash (DES/3DES/RC4/MD5/SHA1/Blowfish/ECB mode) used;
+      violates cryptographic protection controls (NIST SC-13 / PCI-DSS Req-4.2.1).
     patterns:
       - pattern-either:
-          - pattern: hashlib.md5(...)
+          - patterns:
+              - pattern: hashlib.md5(...)
+              - pattern-not: hashlib.md5(..., usedforsecurity=False, ...)
+          - patterns:
+              - pattern: hashlib.sha1(...)
+              - pattern-not: hashlib.sha1(..., usedforsecurity=False, ...)
           - pattern: Crypto.Cipher.DES.new(...)
+          - pattern: Crypto.Cipher.DES3.new(...)
           - pattern: Crypto.Cipher.ARC4.new(...)
+          - pattern: Crypto.Cipher.Blowfish.new(...)
+          - pattern: Crypto.Cipher.$ALGO.new(..., Crypto.Cipher.$ALGO.MODE_ECB, ...)

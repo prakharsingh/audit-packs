@@ -30,6 +30,7 @@ docs/superpowers/
 AGENTS.md
 gemini.md
 CLAUDE.md
+ANTIGRAVITY.md
 opencode.json
 
 
@@ -37,3 +38,10 @@ opencode.json
 e2e_manual_output/
 results.sarif
 github_conf/
+
+# Generated scan / report artifacts (never commit these)
+audit-packs.sarif
+oscal.json
+coverage.md
+coverage.html
+*.vsix

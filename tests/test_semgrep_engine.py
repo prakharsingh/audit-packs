@@ -40,18 +40,21 @@ def test_cli_resolves_bundled_rules_by_default(tmp_path):
     from audit_packs_action.cli import main
 
     # We mock the workspace to a temp workspace with no 'rules' dir.
-    with patch(
-        "sys.argv",
-        [
-            "audit-packs",
-            "--workspace",
-            str(tmp_path),
-            "--packs-dir",
-            str(tmp_path),
-            "--scan-mode",
-            "full",
-        ],
-    ), patch("audit_packs_action.cli.assess") as mock_assess:
+    with (
+        patch(
+            "sys.argv",
+            [
+                "audit-packs",
+                "--workspace",
+                str(tmp_path),
+                "--packs-dir",
+                str(tmp_path),
+                "--scan-mode",
+                "full",
+            ],
+        ),
+        patch("audit_packs_action.cli.assess") as mock_assess,
+    ):
         try:
             main()
         except SystemExit:

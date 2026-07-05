@@ -65,29 +65,42 @@ _MOCK_SARIF = {
 
 
 def _patch_engines(codeql_sarif=None):
-    """Return a context manager that patches all engine calls."""
+    """Return a context manager that patches all engine calls via async engine methods."""
     from contextlib import ExitStack
     import contextlib
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        ASTEngine,
+        TfsecEngine,
+        GitleaksEngine,
+        CodeQLEngine,
+    )
+
+    async def _mock_checkov(self, target, options):
+        return _MOCK_SARIF
+
+    async def _noop(self, *a, **kw):
+        return {"runs": []}
+
+    _codeql_data = codeql_sarif if codeql_sarif is not None else {"runs": []}
+
+    async def _mock_codeql(self, target, options):
+        return _codeql_data
 
     @contextlib.contextmanager
     def _ctx():
         with ExitStack() as stack:
             stack.enter_context(
-                patch("asyncio.run", side_effect=RuntimeError("force sync"))
+                patch.object(CheckovEngine, "run_scan_async", _mock_checkov)
             )
+            stack.enter_context(patch.object(SemgrepEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(ASTEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(TfsecEngine, "run_scan_async", _noop))
+            stack.enter_context(patch.object(GitleaksEngine, "run_scan_async", _noop))
             stack.enter_context(
-                patch("audit_packs_action.cli.run_checkov", return_value=_MOCK_SARIF)
+                patch.object(CodeQLEngine, "run_scan_async", _mock_codeql)
             )
-            stack.enter_context(
-                patch("audit_packs_action.cli.run_semgrep", return_value={"runs": []})
-            )
-            if codeql_sarif is not None:
-                stack.enter_context(
-                    patch(
-                        "audit_packs_action.cli.read_codeql_sarif",
-                        return_value=codeql_sarif,
-                    )
-                )
             stack.enter_context(
                 patch("audit_packs_ai.adjudicate.adjudicate", return_value=_ADJ_RESULT)
             )
@@ -212,6 +225,6 @@ def test_assess_includes_codeql_findings():
             )
 
     engines_seen = {f.engine for f in findings_seen}
-    assert (
-        "codeql" in engines_seen
-    ), f"No CodeQL findings reached map_findings; engines seen: {engines_seen}"
+    assert "codeql" in engines_seen, (
+        f"No CodeQL findings reached map_findings; engines seen: {engines_seen}"
+    )

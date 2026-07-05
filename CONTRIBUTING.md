@@ -29,24 +29,25 @@ We enforce code quality standards before code can be committed:
 
 A compliance framework pack maps controls to static check IDs (defined in Checkov, Semgrep, etc.) or Phase 2 detection agents.
 
-1. **Scaffold the YAML Pack**: Create `packs/<framework-id>.yaml` with a `crosswalk: nist-800-53` reference, and a list of controls that map to NIST controls:
+1. **Scaffold the YAML Pack**: Create `packs/<framework-id>/controls.yaml` with a `crosswalk: nist-800-53` reference, and a list of controls that map to NIST controls:
    ```yaml
-   id: my-framework
+   schema_version: "2"
+   framework: my-framework
    title: My Compliance Framework
    crosswalk: nist-800-53
    controls:
      - { id: MY-CTRL-1, title: Access Management, maps_to: [AC-2] }
    ```
-2. **Add Agent Coverage**: If the framework has controls that require custom heuristics or parsing beyond standard engine check IDs, implement a corresponding framework agent in [agents.py](file:///Users/prakhar/projects/audit-packs/src/audit_packs/agents.py) implementing the `DetectionAgent` interface.
-3. **Write Tests**: Add appropriate crosswalk and loader checks in [test_packs.py](file:///Users/prakhar/projects/audit-packs/tests/test_packs.py).
+2. **Add Agent Coverage**: If the framework has controls that require custom heuristics or parsing beyond standard engine check IDs, implement a corresponding framework agent in [agents.py](packages/evidence/src/audit_packs_evidence/agents.py) implementing the `DetectionAgent` interface.
+3. **Write Tests**: Add appropriate crosswalk and loader checks in [test_packs.py](tests/test_packs.py).
 
 ### 2. Adding a Semgrep Rule
 
 Custom rules extend detection coverage for patterns engines like Checkov cannot inspect directly.
 
 1. **Author the Rule**: Add the rule YAML file to the `rules/` directory (e.g. `rules/my-new-rule.yaml`).
-2. **Map the Rule**: Associate the rule ID with the correct NIST SP 800-53 control in [nist-800-53.yaml](file:///Users/prakhar/projects/audit-packs/packs/nist-800-53.yaml).
-3. **Write Tests**: Add a rule test case and verification assertions in [test_rules.py](file:///Users/prakhar/projects/audit-packs/tests/test_rules.py).
+2. **Map the Rule**: Associate the rule ID with the correct NIST SP 800-53 control in [nist-800-53.yaml](packs/nist-800-53/controls.yaml).
+3. **Write Tests**: Add a rule test case and verification assertions in [test_rules.py](tests/test_rules.py).
 
 ---
 

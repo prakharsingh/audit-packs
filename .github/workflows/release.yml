@@ -6,22 +6,41 @@ on:
       - main
   pull_request:
 
+# Prevent concurrent releases; allow concurrent PR checks
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081  # v5
         with:
           python-version: '3.11'
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --all-extras --frozen
+
+      - name: Lint (ruff check)
+        run: uv run ruff check .
+
+      - name: Format check (ruff format)
+        run: uv run ruff format --check .
+
+      - name: TypeScript type check
+        run: |
+          cd packages/vscode-extension
+          npm ci --prefer-offline
+          npm run compile
 
       - name: Run pytest
         run: uv run pytest -v
@@ -35,22 +54,22 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      id-token: write  # Required for OIDC trusted publishing to PyPI
+      # id-token: write omitted — using long-lived PYPI_API_TOKEN secret, not OIDC trusted publishing
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
         with:
           fetch-depth: 0
 
       - name: Python Semantic Release
         id: semantic
-        uses: python-semantic-release/python-semantic-release@v9
+        uses: python-semantic-release/python-semantic-release@3e4afdf19396fbb50459a01ddf918b8bceff673e  # v9
         with:
           github_token: ${{ github.token }}
 
       - name: Set up uv
         if: steps.semantic.outputs.released == 'true'
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081  # v5
         with:
           python-version: '3.11'
           enable-cache: true
@@ -65,7 +84,12 @@ jobs:
 
       - name: Publish package distributions to PyPI
         if: steps.semantic.outputs.released == 'true'
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
-          skip-existing: true
+
+      - name: Update floating v0 tag
+        if: steps.semantic.outputs.released == 'true'
+        run: |
+          git tag -f v0
+          git push -f origin v0

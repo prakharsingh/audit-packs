@@ -41,6 +41,19 @@ class DataFlowAgent(DetectionAgent):
             flows = extract_data_flows(text, lang)
             lines = text.splitlines()
 
+            # Cap to avoid cartesian-explosion on files with many sources+sinks.
+            _MAX_FLOWS_PER_FILE = 50
+            seen_pairs: set[tuple[str, str]] = set()
+            capped: list = []
+            for f in flows:
+                key = (f.source_type, f.sink_type)
+                if key not in seen_pairs:
+                    seen_pairs.add(key)
+                    capped.append(f)
+                    if len(capped) >= _MAX_FLOWS_PER_FILE:
+                        break
+            flows = capped
+
             for flow in flows:
                 if not flow.has_transform:
                     src_line_text = (
@@ -204,6 +217,13 @@ class GDPRAgent(DetectionAgent):
                                                     has_pii = True
                                                 if target.id == "data_subject_id":
                                                     has_subject_id = True
+                                    elif isinstance(body_item, ast.AnnAssign):
+                                        target = body_item.target
+                                        if isinstance(target, ast.Name):
+                                            if pii_regex.search(target.id):
+                                                has_pii = True
+                                            if target.id == "data_subject_id":
+                                                has_subject_id = True
                                 if has_pii and not has_subject_id:
                                     results.append(
                                         {
@@ -258,9 +278,12 @@ class HIPAAAgent(DetectionAgent):
         )
         assign_regex = re.compile(r"^\s*([a-zA-Z_]\w*)\s*=")
 
-        # HIPAA-002: IAM wildcards on patient-data resource paths
+        # HIPAA-002: IAM wildcards on patient-data resource paths.
+        # Matches JSON form ("Resource": "*" or ["*"]) and HCL form (resources = "*"
+        # or ["*"]). Old regex had a typo (\bresourced\b) and lacked array-bracket
+        # support; the overly-broad fallback also produced false positives.
         wildcard_res = re.compile(
-            r'"Resource"\s*:\s*"\*"\s*|\bresourced\b.*\*\b|resource\s+.*\*'
+            r'"Resource"\s*:\s*\[?\s*"\*"|\bresources?\s*=\s*\[?\s*"\*"'
         )
         phi_context = re.compile(r"\b(phi|patient|health|medical)\b", re.IGNORECASE)
 
@@ -342,10 +365,11 @@ class SOC2Agent(DetectionAgent):
             lines = text.splitlines()
 
             # SOC2-001: Missing change-approval
-            is_deploy_file = any(
-                file_path.endswith(ext) and name in file_path.lower()
-                for ext in (".sh", ".py", ".json", ".txt")
-                for name in ("release", "deploy", "config", "build")
+            path_parts = set(file_path.lower().replace("\\", "/").split("/"))
+            _deploy_segments = {"deploy", "release", "infra", "scripts", "ci"}
+            _deploy_exts = (".sh", ".py", ".json", ".yaml", ".yml")
+            is_deploy_file = bool(path_parts & _deploy_segments) and any(
+                file_path.endswith(ext) for ext in _deploy_exts
             )
             if is_deploy_file:
                 has_approval = any(
@@ -383,7 +407,7 @@ class SOC2Agent(DetectionAgent):
                 try:
                     tree = ast.parse(text)
                     for node in ast.walk(tree):
-                        if isinstance(node, ast.FunctionDef):
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                             has_write = False
                             has_log = False
                             for child in ast.walk(node):
@@ -452,8 +476,10 @@ class FedRAMPAgent(DetectionAgent):
             {"id": "FEDRAMP-002", "properties": {"confidence": "MEDIUM"}},
         ]
 
+        # 3des MUST precede des so the longer token wins; \b prevents matching
+        # substrings inside words like "description" or "password".
         insecure_cipher_regex = re.compile(
-            r"(?i)(rc4|des|3des|md5|ssl_v3|tls_v1\b|tls_v1_1)", re.IGNORECASE
+            r"\b(rc4|3des|des|md5|ssl_?v?3|tls_?v?1(_1)?)\b", re.IGNORECASE
         )
         resource_def = re.compile(r'^\s*resource\s+"([^"]+)"\s+"([^"]+)"')
 
@@ -717,7 +743,7 @@ class Nist80053Agent(DetectionAgent):
                                     continue
                                 if (
                                     "*" in ver_clean
-                                    or "x" in ver_clean.lower()
+                                    or re.search(r"(^|\.)[xX](\.|$)", ver_clean)
                                     or ver_clean.lower() in ("latest", "")
                                 ):
                                     line_no = self._find_line_number(lines, pkg, ver)

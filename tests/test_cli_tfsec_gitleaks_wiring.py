@@ -30,24 +30,32 @@ def test_assess_signature_accepts_tfsec_gitleaks_params():
     assert sig.parameters["gitleaks_enabled"].default is False
 
 
-def test_analyze_sync_path_calls_run_tfsec_when_enabled(tmp_path):
+def test_analyze_tfsec_engine_invoked_when_enabled(tmp_path):
+    """TfsecEngine.run_scan_async must be called in the parallel gather when tfsec_enabled=True."""
     from audit_packs_action.cli import analyze
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        TfsecEngine,
+        ASTEngine,
+        GitleaksEngine,
+    )
 
     tfsec_called = []
 
-    def _mock_run_tfsec(target):
+    async def _mock_tfsec(self, target, options):
         tfsec_called.append(target)
         return _EMPTY_SARIF
 
+    async def _noop(self, *a, **kw):
+        return _EMPTY_SARIF
+
     with (
-        patch("asyncio.run", side_effect=RuntimeError("nested asyncio.run")),
-        patch("audit_packs_action.cli.run_checkov", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_semgrep", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_ast_rules", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_fs", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_image", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_tfsec", side_effect=_mock_run_tfsec),
-        patch("audit_packs_action.cli.run_gitleaks", return_value=_EMPTY_SARIF),
+        patch.object(CheckovEngine, "run_scan_async", _noop),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _mock_tfsec),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
     ):
         try:
             analyze(
@@ -61,27 +69,37 @@ def test_analyze_sync_path_calls_run_tfsec_when_enabled(tmp_path):
         except Exception:
             pass
 
-    assert tfsec_called, "run_tfsec was not called despite tfsec_enabled=True"
+    assert tfsec_called, (
+        "TfsecEngine.run_scan_async was not called despite tfsec_enabled=True"
+    )
 
 
-def test_analyze_sync_path_skips_run_tfsec_when_disabled(tmp_path):
+def test_analyze_tfsec_engine_not_invoked_when_disabled(tmp_path):
+    """TfsecEngine.run_scan_async must NOT be called when tfsec_enabled=False (the default)."""
     from audit_packs_action.cli import analyze
+    from audit_packs_action.engines import (
+        CheckovEngine,
+        SemgrepEngine,
+        TfsecEngine,
+        ASTEngine,
+        GitleaksEngine,
+    )
 
     tfsec_called = []
 
-    def _mock_run_tfsec(target):
+    async def _mock_tfsec(self, target, options):
         tfsec_called.append(target)
         return _EMPTY_SARIF
 
+    async def _noop(self, *a, **kw):
+        return _EMPTY_SARIF
+
     with (
-        patch("asyncio.run", side_effect=RuntimeError("nested asyncio.run")),
-        patch("audit_packs_action.cli.run_checkov", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_semgrep", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_ast_rules", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_fs", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_trivy_image", return_value=_EMPTY_SARIF),
-        patch("audit_packs_action.cli.run_tfsec", side_effect=_mock_run_tfsec),
-        patch("audit_packs_action.cli.run_gitleaks", return_value=_EMPTY_SARIF),
+        patch.object(CheckovEngine, "run_scan_async", _noop),
+        patch.object(SemgrepEngine, "run_scan_async", _noop),
+        patch.object(TfsecEngine, "run_scan_async", _mock_tfsec),
+        patch.object(ASTEngine, "run_scan_async", _noop),
+        patch.object(GitleaksEngine, "run_scan_async", _noop),
     ):
         try:
             analyze(
@@ -95,4 +113,6 @@ def test_analyze_sync_path_skips_run_tfsec_when_disabled(tmp_path):
         except Exception:
             pass
 
-    assert not tfsec_called, "run_tfsec was called despite tfsec_enabled=False"
+    assert not tfsec_called, (
+        "TfsecEngine.run_scan_async was called despite tfsec_enabled=False"
+    )

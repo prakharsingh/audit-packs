@@ -78,6 +78,66 @@ def test_level_severity_used_when_no_properties():
     assert findings[0].severity == "low"
 
 
+def test_semgrep_rule_id_keeps_two_segments():
+    """Semgrep IDs strip leading registry prefixes but keep the last two segments."""
+    from audit_packs_core.normalize import _normalize_rule_id
+
+    assert (
+        _normalize_rule_id("org.rules.no-tls-verify", "semgrep")
+        == "rules.no-tls-verify"
+    )
+    assert _normalize_rule_id("no-tls-verify", "semgrep") == "no-tls-verify"
+    assert _normalize_rule_id("a.b.c.d", "semgrep") == "c.d"
+    # Non-semgrep engines unchanged
+    assert (
+        _normalize_rule_id("org.rules.no-tls-verify", "checkov")
+        == "org.rules.no-tls-verify"
+    )
+
+
+def test_semgrep_collision_logged(caplog):
+    """sarif_to_findings warns when two distinct raw IDs normalize to the same value."""
+    import logging
+
+    sarif = {
+        "runs": [
+            {
+                "results": [
+                    {
+                        "ruleId": "python.rules.no-tls-verify",
+                        "level": "error",
+                        "message": {"text": "a"},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "a.py"},
+                                    "region": {"startLine": 1},
+                                }
+                            }
+                        ],
+                    },
+                    {
+                        "ruleId": "go.rules.no-tls-verify",
+                        "level": "error",
+                        "message": {"text": "b"},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "b.go"},
+                                    "region": {"startLine": 1},
+                                }
+                            }
+                        ],
+                    },
+                ]
+            }
+        ]
+    }
+    with caplog.at_level(logging.WARNING, logger="audit_packs_core.normalize"):
+        sarif_to_findings(sarif, engine="semgrep")
+    assert any("collision" in r.message.lower() for r in caplog.records)
+
+
 def test_snippet_used_as_evidence_over_message():
     sarif = {
         "runs": [

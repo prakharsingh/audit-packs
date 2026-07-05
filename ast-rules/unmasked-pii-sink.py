@@ -7,7 +7,7 @@ CONFIDENCE = "HIGH"
 DESCRIPTION = "PII-named variable reaches a sink without masking."
 
 PII_REGEX = re.compile(
-    r"(?i)(ssn|dob|card_number|passport_no|social_security|credit_card|cvv|tax_id)"
+    r"(?i)((?<![a-z0-9])ssn(?![a-z0-9])|(?<![a-z0-9])dob(?![a-z0-9])|card_number|passport_no|social_security|credit_card|(?<![a-z0-9])cvv(?![a-z0-9])|tax_id)"
 )
 MASKING_FUNCS = {"encrypt", "mask", "hash", "anonymise", "redact", "bcrypt"}
 
@@ -58,7 +58,8 @@ def detect(tree: ast.AST, source_text: str, filename: str) -> list[dict]:
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and _is_sink(node):
-            for arg in node.args:
+            all_args = list(node.args) + [kw.value for kw in node.keywords]
+            for arg in all_args:
                 for child in ast.walk(arg):
                     if isinstance(child, ast.Name) and child.id in pii_vars:
                         if not _has_masking(arg):
