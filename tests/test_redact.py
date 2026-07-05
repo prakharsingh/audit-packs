@@ -1,4 +1,15 @@
+import pytest
+import audit_packs_core.redact as _redact_mod
 from audit_packs_core.redact import redact_evidence, add_masked_engine
+
+
+@pytest.fixture(autouse=True)
+def _reset_secret_engines():
+    """Restore _SECRET_ENGINES to its initial state after each test."""
+    original = set(_redact_mod._SECRET_ENGINES)
+    yield
+    _redact_mod._SECRET_ENGINES.clear()
+    _redact_mod._SECRET_ENGINES.update(original)
 
 
 def test_gitleaks_fully_masked():
@@ -63,8 +74,9 @@ def test_mask_evidence_alias_still_works():
 
 def test_github_token_scrubbed():
     """C4: GitHub PATs (ghp_, gho_, ghs_, ghu_, github_pat_) must be redacted."""
+    # Use "XXXX…" body — not a real token, avoids triggering secret scanning on test data.
     for prefix in ("ghp_", "gho_", "ghs_", "ghu_", "github_pat_"):
-        token = f"{prefix}abcdefghij1234567890"
+        token = prefix + "X" * 20
         out = redact_evidence("semgrep", f"token: {token}")
         assert token not in out, f"GitHub token with prefix {prefix!r} leaked"
 

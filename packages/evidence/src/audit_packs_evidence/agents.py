@@ -782,7 +782,7 @@ class Nist80053Agent(DetectionAgent):
                                                 line_no,
                                                 lines[line_no - 1]
                                                 if 0 < line_no <= len(lines)
-                                                else line,
+                                                else "",
                                                 f'{pkg} = "{dep_info}"',
                                                 "Cargo.toml wildcard version",
                                             )
@@ -797,7 +797,7 @@ class Nist80053Agent(DetectionAgent):
                                                 line_no,
                                                 lines[line_no - 1]
                                                 if 0 < line_no <= len(lines)
-                                                else line,
+                                                else "",
                                                 f'version = "{ver}"',
                                                 "Cargo.toml wildcard version",
                                             )
@@ -856,7 +856,7 @@ class Nist80053Agent(DetectionAgent):
                                                                     if 0
                                                                     < line_no
                                                                     <= len(lines)
-                                                                    else line,
+                                                                    else "",
                                                                     dep,
                                                                     "pyproject.toml wildcard dependency",
                                                                 )

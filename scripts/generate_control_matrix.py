@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Generate the README control matrix from pack YAML files.
+"""Generate the control-mapping matrix from pack YAML files.
 
 Usage:
-    python3 scripts/generate_control_matrix.py          # regenerate README in-place
+    python3 scripts/generate_control_matrix.py          # regenerate docs/CONTROL_MAPPING_MATRIX.md in-place
     python3 scripts/generate_control_matrix.py --stdout # print matrix only
 """
 
@@ -16,7 +16,7 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKS_DIR = ROOT / "packs"
-README = ROOT / "README.md"
+MATRIX_DOC = ROOT / "docs" / "CONTROL_MAPPING_MATRIX.md"
 RULES_DIR = ROOT / "rules"
 AST_RULES_DIR = ROOT / "ast-rules"
 
@@ -32,7 +32,7 @@ _AST_ENGINES = {"ast"}
 def _semgrep_link(check_id: str) -> str:
     rule_file = RULES_DIR / f"{check_id}.yaml"
     if rule_file.exists():
-        return f"[`{check_id}`](rules/{check_id}.yaml)"
+        return f"[`{check_id}`](../rules/{check_id}.yaml)"
     return f"`{check_id}`"
 
 
@@ -41,7 +41,7 @@ def _ast_link(check_id: str) -> str:
     for f in AST_RULES_DIR.glob("*.py"):
         # match by RULE_ID inside the file quickly
         if rule_name in f.read_text()[:200].lower():
-            return f"[`{check_id}`](ast-rules/{f.name})"
+            return f"[`{check_id}`](../ast-rules/{f.name})"
     return f"`{check_id}`"
 
 
@@ -211,18 +211,20 @@ def generate_matrix() -> str:
     return "\n\n\n".join(sections) + "\n"
 
 
-def update_readme(matrix: str) -> None:
-    text = README.read_text(encoding="utf-8")
+def update_doc(matrix: str) -> None:
+    text = MATRIX_DOC.read_text(encoding="utf-8")
     start_idx = text.index(MATRIX_START)
     end_idx = text.index(MATRIX_END)
     new_text = text[: start_idx + len(MATRIX_START)] + "\n" + matrix + text[end_idx:]
-    README.write_text(new_text, encoding="utf-8")
+    MATRIX_DOC.write_text(new_text, encoding="utf-8")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--stdout", action="store_true", help="Print to stdout, don't update README"
+        "--stdout",
+        action="store_true",
+        help="Print to stdout, don't update docs/CONTROL_MAPPING_MATRIX.md",
     )
     args = parser.parse_args()
 
@@ -230,8 +232,8 @@ def main() -> None:
     if args.stdout:
         sys.stdout.write(matrix)
     else:
-        update_readme(matrix)
-        print(f"Updated {README}")
+        update_doc(matrix)
+        print(f"Updated {MATRIX_DOC}")
 
 
 if __name__ == "__main__":
