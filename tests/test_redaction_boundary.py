@@ -102,7 +102,6 @@ def test_boundary_redacts_rationale_containing_secret():
     )
 
 
-
 def test_compute_coverage_redacts_findings_evidence():
     """Critical regression test: ControlStatus.findings must contain redacted
     Finding objects so OSCAL and other sinks that read cf.finding.evidence
