@@ -202,8 +202,10 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
                     "with provider='openai'. Install with: pip install 'audit-packs-ai[ai]'"
                 ) from None
 
-            # Fail fast after confirming the package is installed
-            if api_key_env and not api_key:
+            # Fail fast after confirming the package is installed.
+            # Skip the check when base_url is set: custom/local endpoints
+            # (Ollama, vLLM, mock servers) don't require a real cloud API key.
+            if api_key_env and not api_key and not base_url:
                 raise ValueError(
                     f"API key environment variable {api_key_env!r} is not set. "
                     f"Set it before using adjudication with provider={provider!r}."
