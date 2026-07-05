@@ -1,16 +1,123 @@
 # CHANGELOG
 
 
-## [Unreleased]
+## v0.6.0 (2026-07-05)
 
-### BREAKING / Security
+### Chores
 
-- Repo-supplied config (ast-rules/, scanner plugins, audit-models.yaml
-  base_url/api_key_env) is ignored unless `--allow-repo-config` /
-  `allow-repo-config: "true"` / `AUDIT_ALLOW_REPO_CONFIG=true` is set.
-  Runs now print a trust-decision audit trail.
-- Evidence redaction is now applied to ALL engines at a single chokepoint
-  before every sink (previously only gitleaks, per-sink).
+- Sync uv.lock with v0.5.8 package versions
+  ([`5947d5c`](https://github.com/prakharsingh/audit-packs/commit/5947d5c500960b0f0934d5177fc969558f3ea7c9))
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Continuous Integration
+
+- Auto-create OVSX namespace and add VS Code Marketplace publish step
+  ([`67d7e43`](https://github.com/prakharsingh/audit-packs/commit/67d7e439bc82d7ad0d03a792aefe10835552b141))
+
+The publish-extension workflow was failing with "Unknown publisher: prakharsingh" because the Open
+  VSX namespace hadn't been created yet. Add a create-namespace step (with || true so it is
+  idempotent — safe to run even when the namespace already exists) before the ovsx publish.
+
+Also add a Publish to VS Code Marketplace step guarded by VSCE_PAT so the extension is published to
+  both registries from the same workflow.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Features
+
+- **trust**: Unified trust framework with fail-closed gate and secret redaction
+  ([#20](https://github.com/prakharsingh/audit-packs/pull/20),
+  [`abcca67`](https://github.com/prakharsingh/audit-packs/commit/abcca67ea55b0c32051a680e76987503af38986c))
+
+* feat(trust): add TrustPolicy in core with recorded decisions
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+* test(trust): restore back-compat import assertion in test_action_package_reexports_core
+
+* refactor(trust): route ast-rules and scanners resolution through TrustPolicy
+
+* refactor(trust): model-config gating uses core trust, deletes env-check duplicate
+
+* feat(trust): --allow-repo-config CLI flag and action input
+
+Wire a single TrustPolicy per run through main(): hoist workspace derivation, apply the new
+  --allow-repo-config flag/env-var into AUDIT_ALLOW_REPO_CONFIG, then thread trust_policy into
+  _resolve_scanners_dir, load_model_config, and _resolve_ast_rules_dir.
+
+Add allow-repo-config and redact-engines inputs to action.yml with corresponding
+  AUDIT_ALLOW_REPO_CONFIG and AUDIT_REDACT_ENGINES env mappings.
+
+* feat(trust): render trust-decision audit trail in console and job summary
+
+* feat(redact): pattern-based redact_evidence with fail-closed scrubbing
+
+* feat(redact): single post-gate redaction chokepoint; sinks receive pre-redacted evidence
+
+* test(trust): add hostile-repo adversarial fixture
+
+* test(trust): adversarial suite proving gate, redaction, and fencing hold
+
+* docs(trust): document trust model, opt-in flag, and always-on redaction
+
+* fix(redact): redact ControlFinding evidence in compute_coverage; plug OSCAL raw-evidence leak
+
+On the adjudication-OFF path, ControlStatus.findings held raw (un-redacted) ControlFinding objects.
+  The OSCAL sink reads cf.finding.evidence directly from cs.findings, so raw secrets reached
+  oscal.json.
+
+Fix: in compute_coverage(), deep-copy each matched ControlFinding with dataclasses.replace(),
+  writing the redact_evidence() result back into Finding.evidence before the ControlFinding is
+  stored in ControlStatus.findings. The parallel ControlStatus.evidence tuple is now derived from
+  the already-redacted findings rather than calling redact_evidence() a second time.
+
+Also update the stale "raw evidence strings" comment on ControlStatus.evidence to reflect that
+  evidence is redacted before it reaches this structure.
+
+Add test_compute_coverage_redacts_findings_evidence() to tests/test_redaction_boundary.py — the
+  adversarial test that would have caught this regression: asserts no raw AWS key survives in
+  cs.findings after compute_coverage(). 370 tests pass, 0 failures.
+
+* fix(trust): patch 5 security defects found in code review (C1–C5+Q1)
+
+C1 (Critical): is_workspace_entry used realpath(workspace) vs abspath(path) — the asymmetry made a
+  workspace with a symlinked ancestor (macOS /tmp, container mounts) fail-open, trusting hostile
+  ast-rules and scanners without opt-in. Fix: normalise both operands with abspath consistently.
+
+C2 (High): model-config was trust-checked against the narrowed --workspace, so audit-models.yaml in
+  the repo root was 'outside workspace → trusted' when workspace is a monorepo subdir. Fix: add
+  repo_root field to TrustPolicy (defaults to workspace); cli.py sets it to cwd so any cwd-relative
+  config requires opt-in.
+
+C3 (High): the redaction chokepoint only covered finding.evidence — finding.message and
+  result.rationale (LLM-generated from raw evidence) reached every sink unredacted. Fix:
+  redact_scored_findings now redacts all three fields.
+
+C4 (Medium-High): extend _SECRET_PATTERNS with GitHub tokens (ghp_/gho_/ghs_/ ghu_/github_pat_),
+  Slack (xoxb-), Google (AIza), Stripe (sk_live_/sk_test_), bare JWTs (eyJ…), unquoted assignments
+  (DATABASE_PASSWORD=value), and fix the url-credential regex to allow '/' in passwords.
+
+C5 (Medium): action.yml description for redact-engines claimed "before LLM adjudication" but masking
+  runs post-adjudication. Corrected to "before output sinks."
+
+Q1 (cleanup): --allow-repo-config argparse default re-inlined the truthy set instead of calling
+  repo_config_allowed() — a security-relevant drift risk. Fixed.
+
+Tests: 11 new regression tests added; full suite 379 passed, 0 failed.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+* chore: untrack docs/plans, docs/specs, docs/enhancements via .gitignore
+
+These directories contain local planning artefacts (implementation plans, design specs, feature
+  backlog) that should not be version-controlled. Updated .gitignore to ignore docs/**/plans,
+  docs/**/specs, and docs/**/enhancements; removed already-tracked files with git rm --cached.
+
+---------
+
+Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
 
 ## v0.5.8 (2026-07-05)
 
