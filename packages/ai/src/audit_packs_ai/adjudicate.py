@@ -221,7 +221,7 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
                 response_format={"type": "json_object"},
                 max_tokens=512,
             )
-            return json.loads(resp.choices[0].message.content)
+            return json.loads(_clean_json_text(resp.choices[0].message.content))
 
         if provider == "ollama":
             try:

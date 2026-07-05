@@ -7,7 +7,7 @@ CONFIDENCE = "HIGH"
 DESCRIPTION = "PII-named variable reaches a sink without masking."
 
 PII_REGEX = re.compile(
-    r"(?i)(\bssn\b|\bdob\b|card_number|passport_no|social_security|credit_card|\bcvv\b|tax_id)"
+    r"(?i)((?<![a-z0-9])ssn(?![a-z0-9])|(?<![a-z0-9])dob(?![a-z0-9])|card_number|passport_no|social_security|credit_card|(?<![a-z0-9])cvv(?![a-z0-9])|tax_id)"
 )
 MASKING_FUNCS = {"encrypt", "mask", "hash", "anonymise", "redact", "bcrypt"}
 

@@ -26,10 +26,10 @@ def fetch_pr_context(repo: str, pr_number: str, token: str) -> PRContext:
     pr_body = (pr_resp.json().get("body") or "")[:500]
 
     commits_resp = requests.get(
-        f"{base}/commits", headers=headers, params={"per_page": 5}, timeout=15
+        f"{base}/commits", headers=headers, params={"per_page": 100}, timeout=15
     )
     commits_resp.raise_for_status()
-    commits = commits_resp.json()
+    commits = commits_resp.json()[-5:]
     subjects = tuple((c["commit"]["message"].splitlines() or [""])[0] for c in commits)
 
     return PRContext(pr_body=pr_body, commit_messages=subjects)

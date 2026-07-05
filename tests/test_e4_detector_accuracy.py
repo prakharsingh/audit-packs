@@ -172,26 +172,36 @@ def test_package_json_x_no_false_positive():
 
 
 def test_fetch_pr_context_pagination():
-    """fetch_pr_context sends per_page=5 query param to the commits endpoint."""
+    """fetch_pr_context fetches up to 100 commits and returns the last 5 subjects."""
     from audit_packs_evidence.evidence import fetch_pr_context
 
     calls = []
+    # Simulate 7 commits — the last 5 should be returned
+    all_commits = [{"commit": {"message": f"commit {i}"}} for i in range(1, 8)]
 
     def fake_get(url, headers, timeout=15, params=None):
         calls.append((url, params))
         resp = MagicMock()
         resp.raise_for_status = MagicMock()
         if url.endswith("/commits"):
-            resp.json.return_value = []
+            resp.json.return_value = all_commits
         else:
             resp.json.return_value = {"body": "pr body"}
         return resp
 
     with patch("audit_packs_evidence.evidence.requests.get", side_effect=fake_get):
-        fetch_pr_context("owner/repo", "42", "tok")
+        ctx = fetch_pr_context("owner/repo", "42", "tok")
 
     commits_call = next(c for c in calls if "/commits" in c[0])
-    assert commits_call[1] == {"per_page": 5}
+    assert commits_call[1] == {"per_page": 100}
+    # Must return the LAST 5 subjects, not the first 5
+    assert ctx.commit_messages == (
+        "commit 3",
+        "commit 4",
+        "commit 5",
+        "commit 6",
+        "commit 7",
+    )
 
 
 def test_fetch_pr_context_empty_commit_message():
