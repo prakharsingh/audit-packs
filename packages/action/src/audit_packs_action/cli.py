@@ -1634,6 +1634,12 @@ def _write_github_output(pairs: dict) -> None:
             fh.write(f"{k}={v}\n")
 
 
+def _apply_allow_repo_config_flag(enabled: bool) -> None:
+    """CLI flag / action input is sugar for the env var — one mechanism underneath."""
+    if enabled:
+        os.environ["AUDIT_ALLOW_REPO_CONFIG"] = "true"
+
+
 def main() -> int:
     import sys
 
@@ -1769,6 +1775,17 @@ def main() -> int:
         default=os.environ.get("JIRA_PROJECT"),
         help="Jira Project Key",
     )
+    parser.add_argument(
+        "--allow-repo-config",
+        action="store_true",
+        default=os.environ.get("AUDIT_ALLOW_REPO_CONFIG", "").strip().lower()
+        in ("1", "true", "yes", "on"),
+        help=(
+            "Trust repo-supplied config: ast-rules/, scanner plugins, and "
+            "audit-models.yaml base_url/api_key_env. The scanned repo is "
+            "UNTRUSTED by default; only enable for repos you fully control."
+        ),
+    )
 
     # Use parse_known_args to allow parsing when called by pytest/other scripts that inject extra args
     args, unknown = parser.parse_known_args()
@@ -1804,7 +1821,12 @@ def main() -> int:
                 docker_rules = "/app/rules"
                 rules_path = docker_rules if os.path.exists(docker_rules) else ""
 
-    scanners_dir = _resolve_scanners_dir(args.scanners_dir, args.workspace)
+    workspace = args.workspace
+    _apply_allow_repo_config_flag(args.allow_repo_config)
+    trust_policy = TrustPolicy(workspace)
+    scanners_dir = _resolve_scanners_dir(
+        args.scanners_dir, workspace, policy=trust_policy
+    )
 
     if args.validate_policy:
         return validate_policies(packs_dir, rules_path)
@@ -1813,7 +1835,6 @@ def main() -> int:
     token = os.environ.get("GITHUB_TOKEN", "")
     pr_number = os.environ.get("PR_NUMBER", "")
     commit_sha = os.environ.get("GITHUB_SHA", "")
-    workspace = args.workspace
 
     try:
         frameworks = normalize_frameworks(args.frameworks)
@@ -1865,14 +1886,14 @@ def main() -> int:
 
     models_config_path = os.environ.get("AUDIT_MODELS_CONFIG", "audit-models.yaml")
     try:
-        model_config = load_model_config(models_config_path)
+        model_config = load_model_config(models_config_path, policy=trust_policy)
     except ValueError as exc:
         print(f"Error loading model config: {exc}", file=sys.stderr)
         return 2
 
     codeql_sarif_dir = args.codeql_sarif
     ast_rules_dir = _resolve_ast_rules_dir(
-        os.environ.get("AST_RULES_DIR", "ast-rules"), workspace
+        os.environ.get("AST_RULES_DIR", "ast-rules"), workspace, policy=trust_policy
     )
 
     trivy_enabled = args.trivy

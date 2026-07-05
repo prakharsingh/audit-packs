@@ -107,6 +107,19 @@ inputs:
     description: "Emit aggregate SARIF for upload"
     default: "true"
 
+  allow-repo-config:
+    description: >-
+      Trust repo-supplied configuration (ast-rules/, scanner plugins,
+      audit-models.yaml base_url/api_key_env). The scanned repository is
+      untrusted by default — only enable for repositories you fully control.
+    required: false
+    default: "false"
+
+  redact-engines:
+    description: "Comma-separated list of scanner engines whose raw output should be redacted before LLM adjudication."
+    required: false
+    default: ""
+
 outputs:
   oscal-path:
     description: "Workspace-relative path to the OSCAL JSON output file."
@@ -149,3 +162,5 @@ runs:
     GITLEAKS_ENABLED:     ${{ inputs.gitleaks-enabled }}
     GITHUB_TOKEN:         ${{ github.token }}
     PR_NUMBER:            ${{ github.event.pull_request.number }}
+    AUDIT_ALLOW_REPO_CONFIG: ${{ inputs.allow-repo-config }}
+    AUDIT_REDACT_ENGINES: ${{ inputs.redact-engines }}
