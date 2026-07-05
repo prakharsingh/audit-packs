@@ -112,6 +112,15 @@ def load_model_config(config_path: str = "audit-models.yaml") -> dict:
             if val:
                 config[role][key] = val
 
+    # Validate providers AFTER env overrides so env-set providers are also checked
+    for role in _ROLE_DEFAULTS:
+        provider = config[role]["provider"]
+        if provider not in _VALID_PROVIDERS:
+            raise ValueError(
+                f"Role {role!r}: unsupported provider {provider!r} (after env overrides). "
+                f"Valid providers: {sorted(_VALID_PROVIDERS)}"
+            )
+
     return config
 
 
@@ -123,12 +132,28 @@ _LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "15.0"))
 _TIMEOUT = int(os.environ.get("THREAD_TIMEOUT", "60"))
 
 
+def _is_retryable(exc: Exception) -> bool:
+    """Return True only for transient errors worth retrying (timeouts, rate limits, 5xx)."""
+    if isinstance(exc, (ImportError, ValueError, json.JSONDecodeError)):
+        return False
+    # HTTP status-code bearing exceptions from openai/anthropic/google SDKs
+    status = getattr(exc, "status_code", None) or getattr(exc, "status", None)
+    if status is not None and isinstance(status, int):
+        if 400 <= status < 500 and status != 429:
+            # 4xx except 429 (rate limit) are permanent errors
+            return False
+    return True
+
+
 def _call_with_retry(func, max_attempts=3, delay=2, backoff=2):
     attempt = 0
     while True:
         try:
             return func()
         except Exception as exc:
+            if not _is_retryable(exc):
+                log.error("API call failed (non-retryable): %s", exc)
+                raise
             attempt += 1
             if attempt >= max_attempts:
                 log.error("API call failed after %d attempts: %s", max_attempts, exc)
@@ -174,8 +199,15 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
             except ImportError:
                 raise ImportError(
                     "openai package is required for ADJUDICATION_MODE=advisory|enforce "
-                    "with provider='openai'. Install with: pip install 'audit-packs[ai]'"
+                    "with provider='openai'. Install with: pip install 'audit-packs-ai[ai]'"
                 ) from None
+
+            # Fail fast after confirming the package is installed
+            if api_key_env and not api_key:
+                raise ValueError(
+                    f"API key environment variable {api_key_env!r} is not set. "
+                    f"Set it before using adjudication with provider={provider!r}."
+                )
 
             client = openai.OpenAI(
                 api_key=api_key or "dummy", base_url=base_url, timeout=_LLM_TIMEOUT
@@ -197,7 +229,7 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
             except ImportError:
                 raise ImportError(
                     "openai package is required for provider='ollama'. "
-                    "Install with: pip install 'audit-packs[ai]'"
+                    "Install with: pip install 'audit-packs-ai[ai]'"
                 ) from None
 
             client = openai.OpenAI(
@@ -222,8 +254,14 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
             except ImportError:
                 raise ImportError(
                     "anthropic package is required for ADJUDICATION_MODE=advisory|enforce "
-                    "with provider='anthropic'. Install with: pip install 'audit-packs[ai]'"
+                    "with provider='anthropic'. Install with: pip install 'audit-packs-ai[ai]'"
                 ) from None
+
+            if api_key_env and not api_key:
+                raise ValueError(
+                    f"API key environment variable {api_key_env!r} is not set. "
+                    f"Set it before using adjudication with provider='anthropic'."
+                )
 
             client = anthropic.Anthropic(api_key=api_key, timeout=_LLM_TIMEOUT)
             resp = client.messages.create(
@@ -240,8 +278,14 @@ def _call_role(role_cfg: dict, system_prompt: str, user_content: str) -> dict:
             except ImportError:
                 raise ImportError(
                     "google-generativeai package is required for ADJUDICATION_MODE=advisory|enforce "
-                    "with provider='google'. Install with: pip install 'audit-packs[ai]'"
+                    "with provider='google'. Install with: pip install 'audit-packs-ai[ai]'"
                 ) from None
+
+            if api_key_env and not api_key:
+                raise ValueError(
+                    f"API key environment variable {api_key_env!r} is not set. "
+                    f"Set it before using adjudication with provider='google'."
+                )
 
             genai.configure(api_key=api_key)
             gm = genai.GenerativeModel(
@@ -443,7 +487,7 @@ def adjudicate(
             'Return JSON: {"confidence": <0.0-1.0>, "assessment": "<2-3 sentences>"}',
             ctx,
         )
-        detector_score = float(det.get("confidence", 0.5))
+        detector_score = min(1.0, max(0.0, float(det.get("confidence", 0.5))))
         detector_assessment = det.get("assessment", "")
     except Exception as exc:
         log.warning("adjudicate: detector failed (%s); using neutral score", exc)
@@ -488,27 +532,29 @@ def adjudicate(
             round2_ctx,
         )
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = {
-            executor.submit(_run_verifier): "verifier",
-            executor.submit(_run_challenger): "challenger",
-        }
-        try:
-            for fut in as_completed(futures, timeout=_TIMEOUT):
-                role = futures[fut]
-                try:
-                    res = fut.result()
-                    if role == "verifier":
-                        verifier_arg = res.get("argument", "")
-                    else:
-                        challenger_arg = res.get("argument", "")
-                except Exception as exc:
-                    log.warning("adjudicate: %s failed (%s)", role, exc)
-        except TimeoutError:
-            log.warning(
-                "adjudicate: Round 2 parallel execution timed out after %d seconds",
-                _TIMEOUT,
-            )
+    executor = ThreadPoolExecutor(max_workers=2)
+    futures = {
+        executor.submit(_run_verifier): "verifier",
+        executor.submit(_run_challenger): "challenger",
+    }
+    try:
+        for fut in as_completed(futures, timeout=_TIMEOUT):
+            role = futures[fut]
+            try:
+                res = fut.result()
+                if role == "verifier":
+                    verifier_arg = res.get("argument", "")
+                else:
+                    challenger_arg = res.get("argument", "")
+            except Exception as exc:
+                log.warning("adjudicate: %s failed (%s)", role, exc)
+    except TimeoutError:
+        log.warning(
+            "adjudicate: Round 2 parallel execution timed out after %d seconds",
+            _TIMEOUT,
+        )
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     # --- Round 3: Consensus ---
     consensus_score = detector_score
@@ -528,7 +574,9 @@ def adjudicate(
             'Return JSON: {"confidence": <0.0-1.0>, "rationale": "<one sentence>"}',
             judge_ctx,
         )
-        consensus_score = float(jud.get("confidence", detector_score))
+        consensus_score = min(
+            1.0, max(0.0, float(jud.get("confidence", detector_score)))
+        )
         rationale = jud.get("rationale", "")
     except Exception as exc:
         log.warning("adjudicate: judge failed (%s); using detector score", exc)

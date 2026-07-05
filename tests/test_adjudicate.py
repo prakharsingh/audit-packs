@@ -263,6 +263,7 @@ def test_call_role_anthropic_strips_code_fences(monkeypatch):
     """Anthropic may return markdown-fenced JSON; _call_role must strip it."""
     import sys
 
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy-test-key")
     mock_anthropic = MagicMock()
     sys.modules["anthropic"] = mock_anthropic
 
@@ -284,6 +285,7 @@ def test_call_role_anthropic_strips_code_fences(monkeypatch):
 def test_call_role_google_handles_markdown_and_sets_mime_type(monkeypatch):
     import sys
 
+    monkeypatch.setenv("GOOGLE_API_KEY", "dummy-test-key")
     mock_genai = MagicMock()
     mock_google = MagicMock()
     mock_google.generativeai = mock_genai

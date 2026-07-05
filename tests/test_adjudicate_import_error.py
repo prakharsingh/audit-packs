@@ -18,7 +18,7 @@ def test_openai_missing_gives_actionable_error():
 
     # Simulate openai not being installed
     with patch.dict(sys.modules, {"openai": None}):
-        with pytest.raises(ImportError, match="pip install 'audit-packs\\[ai\\]'"):
+        with pytest.raises(ImportError, match="pip install 'audit-packs-ai\\[ai\\]'"):
             _call_role(role_cfg, "system", "user")
 
 
@@ -32,7 +32,7 @@ def test_anthropic_missing_gives_actionable_error():
         "base_url": None,
     }
     with patch.dict(sys.modules, {"anthropic": None}):
-        with pytest.raises(ImportError, match="pip install 'audit-packs\\[ai\\]'"):
+        with pytest.raises(ImportError, match="pip install 'audit-packs-ai\\[ai\\]'"):
             _call_role(role_cfg, "system", "user")
 
 
@@ -46,5 +46,5 @@ def test_google_missing_gives_actionable_error():
         "base_url": None,
     }
     with patch.dict(sys.modules, {"google.generativeai": None, "google": None}):
-        with pytest.raises(ImportError, match="pip install 'audit-packs\\[ai\\]'"):
+        with pytest.raises(ImportError, match="pip install 'audit-packs-ai\\[ai\\]'"):
             _call_role(role_cfg, "system", "user")
