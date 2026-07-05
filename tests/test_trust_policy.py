@@ -63,4 +63,10 @@ def test_all_decisions_recorded(tmp_path, monkeypatch):
 
 def test_action_package_reexports_core():
     # Back-compat: existing imports keep working.
-    pass  # noqa: F401
+    from audit_packs_action.trust import (
+        repo_config_allowed,
+        is_under,
+        is_workspace_entry,
+    )
+
+    assert all(callable(f) for f in [repo_config_allowed, is_under, is_workspace_entry])
