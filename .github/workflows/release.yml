@@ -87,3 +87,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
+
+      - name: Update floating v0 tag
+        if: steps.semantic.outputs.released == 'true'
+        run: |
+          git tag -f v0
+          git push -f origin v0
