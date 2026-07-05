@@ -15,7 +15,7 @@ Before running `audit-packs`, make sure you have the following installed on your
 3. **OSS Scanners** (on your system `PATH`):
    - **Checkov** (`pip install checkov`)
    - **Semgrep** (`pip install semgrep`)
-   - **Trivy** (Optional, $\ge$ v0.69.2)
+   - **Trivy** (Optional, ≥ v0.69.2)
    - **tfsec** (Optional)
    - **gitleaks** (Optional)
 

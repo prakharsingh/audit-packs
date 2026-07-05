@@ -59,7 +59,7 @@ jobs:
         with:
           fetch-depth: 0     # required for diff-only scanning
 
-      - uses: prakharsingh/audit-packs@v1
+      - uses: prakharsingh/audit-packs@v0.5.6
         with:
           frameworks: nist-800-53,soc2
           fail-on: high
@@ -91,7 +91,7 @@ The action posts inline review comments on changed lines only, writes an OSCAL a
 | `adversarial-model` | `""` | Override the `adversarial` role's model (sets `ADVERSARIAL_MODEL` env). |
 | `judge-model` | `""` | Override the `judge` role's model (sets `JUDGE_MODEL` env). |
 | `codeql-sarif` | `""` | Repo-relative path to directory of CodeQL SARIF files. Gracefully skipped if absent. |
-| `ast-rules` | `ast-rules` | Path to Tree-sitter AST rule scripts directory (reserved for Phase 2; ignored in Phase 1). |
+| `ast-rules` | `ast-rules` | Path to AST rule scripts directory. Scripts in this directory are run against all Python files in the scanned workspace. |
 | `trivy-enabled` | `true` | Enable Trivy filesystem + image scanning. Requires trivy binary ≥ v0.69.2 on the runner. |
 | `trivy-image` | `""` | Docker image reference for `trivy image` scan. Skipped when empty. Only used when `trivy-enabled` is `true`. |
 | `tfsec-enabled` | `true` | Enable tfsec Terraform security checks. |
@@ -132,7 +132,7 @@ Comments are **diff-filtered**: only findings on lines added or modified in the 
 When `emit-oscal: true`, the action writes an [OSCAL assessment-results](https://pages.nist.gov/OSCAL/) document to `oscal.json`. This is the machine-readable format GRC tools and FedRAMP / NIST 800-53 evidence packages expect.
 
 ```yaml
-- uses: prakharsingh/audit-packs@v1
+- uses: prakharsingh/audit-packs@v0.5.6
   id: audit
 
 - name: Upload OSCAL evidence
@@ -153,7 +153,7 @@ When `emit-coverage: true`, the action writes `coverage.md` and `coverage.html` 
 When `emit-sarif: true`, findings across all engines are merged into a single SARIF file. Upload it to GitHub Code Scanning for a unified security overview:
 
 ```yaml
-- uses: prakharsingh/audit-packs@v1
+- uses: prakharsingh/audit-packs@v0.5.6
 
 - uses: github/codeql-action/upload-sarif@v3
   with:
@@ -179,7 +179,7 @@ NIST 800-53 is the canonical pack. Every other framework is a crosswalk pack: ea
 
 ### Detailed Control Mapping Matrix
 
-Below is a detailed matrix of supported/automated controls across all frameworks, resolved to their underlying static engine rules (Checkov, Semgrep) and custom Phase 2 detection agents.
+Below is a detailed matrix of supported/automated controls across all frameworks, resolved to their underlying static engine rules (Checkov, Semgrep, Trivy, tfsec, gitleaks) and custom detection agents.
 
 <!-- MATRIX_START -->
 #### FedRAMP Moderate Baseline (`fedramp`)
@@ -466,7 +466,7 @@ Supported providers: `openai`, `anthropic`, `google`, `ollama`, `openai-compatib
 You can also override individual roles without a config file using per-role inputs:
 
 ```yaml
-- uses: prakharsingh/audit-packs@v1
+- uses: prakharsingh/audit-packs@v0.5.6
   with:
     frameworks: nist-800-53
     adjudication-mode: enforce
@@ -514,7 +514,7 @@ audit-packs can consume CodeQL SARIF artifacts to combine SAST findings with IaC
     output: codeql-results   # write SARIF to this directory
     upload: false            # prevent double-upload; audit-packs handles it
 
-- uses: prakharsingh/audit-packs@v1
+- uses: prakharsingh/audit-packs@v0.5.6
   with:
     frameworks: nist-800-53,soc2
     codeql-sarif: codeql-results
