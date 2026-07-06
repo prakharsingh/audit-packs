@@ -1,6 +1,6 @@
 [project]
 name = "audit-packs-core"
-version = "0.7.4"
+version = "0.7.5"
 description = "Core models, normalization, diff, and data-flow primitives for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }

@@ -1,6 +1,36 @@
 # CHANGELOG
 
 
+## v0.7.5 (2026-07-06)
+
+### Bug Fixes
+
+- **pr-comment**: Replace post_review with upsert_summary_comment; harden write_job_summary
+  ([`d3f2b33`](https://github.com/prakharsingh/audit-packs/commit/d3f2b338b1820df7c260a9c895480b48f1a6fee3))
+
+post_review POSTed a new PR review on every run, stacking new inline comments and summary bodies
+  indefinitely. Replace with upsert_summary_comment which: - GETs /issues/{pr}/comments (paginated),
+  searches for AUDIT_PACKS_MARKER - PATCHes the existing comment if found, otherwise POSTs a new one
+
+build_summary_comment now includes the hidden marker as its first line and a ### Findings section
+  with per-finding detail (file:line, evidence, rationale), so the single updatable comment carries
+  all context that was previously split across inline review comments.
+
+write_job_summary gains a try/except OSError + makedirs so an unwritable GITHUB_STEP_SUMMARY path
+  (stale container mount) prints a warning to stderr rather than raising and aborting the action.
+
+Tests: +3 (391 total, 388 pass, 8 skipped).
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Chores
+
+- Update uv.lock after rebase
+  ([`a3aa715`](https://github.com/prakharsingh/audit-packs/commit/a3aa715eb1d12917e27725bced7621bf48713a95))
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+
 ## v0.7.4 (2026-07-06)
 
 ### Bug Fixes
