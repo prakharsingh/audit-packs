@@ -1,6 +1,121 @@
 # CHANGELOG
 
 
+## v0.7.0 (2026-07-06)
+
+### Bug Fixes
+
+- **action**: Route github-token and pr-number through inputs to fix Docker action load failure
+  ([`e23d6fb`](https://github.com/prakharsingh/audit-packs/commit/e23d6fb03c574c8b7531614e5c007dd09fe053c4))
+
+The `github` context is not valid inside a Docker action's `runs.env`. Lines 163-164 used `${{
+  github.token }}` and `${{ github.event.pull_request.number }}` directly in `runs.env`, causing
+  GitHub to fail loading `action.yml` with: "Unrecognized named-value: 'github'"
+
+Fix: add two optional inputs (`github-token`, `pr-number`) with the `github` context in their
+  `default` values (evaluated in the caller's context, where `github` is valid), and reference `${{
+  inputs.github-token }}` / `${{ inputs.pr-number }}` in `runs.env`. Backward-compatible — no
+  consumer `with:` changes needed.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+- **redact**: Redact ControlFinding evidence in compute_coverage; plug OSCAL raw-evidence leak
+  ([`324770e`](https://github.com/prakharsingh/audit-packs/commit/324770e0087747d66110a9098f13f817a9edb13e))
+
+On the adjudication-OFF path, ControlStatus.findings held raw (un-redacted) ControlFinding objects.
+  The OSCAL sink reads cf.finding.evidence directly from cs.findings, so raw secrets reached
+  oscal.json.
+
+Fix: in compute_coverage(), deep-copy each matched ControlFinding with dataclasses.replace(),
+  writing the redact_evidence() result back into Finding.evidence before the ControlFinding is
+  stored in ControlStatus.findings. The parallel ControlStatus.evidence tuple is now derived from
+  the already-redacted findings rather than calling redact_evidence() a second time.
+
+Also update the stale "raw evidence strings" comment on ControlStatus.evidence to reflect that
+  evidence is redacted before it reaches this structure.
+
+Add test_compute_coverage_redacts_findings_evidence() to tests/test_redaction_boundary.py — the
+  adversarial test that would have caught this regression: asserts no raw AWS key survives in
+  cs.findings after compute_coverage(). 370 tests pass, 0 failures.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Chores
+
+- Untrack docs/plans, docs/specs, docs/enhancements via .gitignore
+  ([`a97905b`](https://github.com/prakharsingh/audit-packs/commit/a97905b3fee12f0e0c2b30f6961c4d47cc2d0a56))
+
+These directories contain local planning artefacts (implementation plans, design specs, feature
+  backlog) that should not be version-controlled. Updated .gitignore to ignore docs/**/plans,
+  docs/**/specs, and docs/**/enhancements; removed already-tracked files with git rm --cached.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+- Update uv.lock after version bump
+  ([`cd9fa72`](https://github.com/prakharsingh/audit-packs/commit/cd9fa7289624a7c51f68b356b4a98391428778d7))
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Code Style
+
+- Ruff-format post cherry-pick
+  ([`ca0313f`](https://github.com/prakharsingh/audit-packs/commit/ca0313fab75af5480b71ad51cf8868440e5f4282))
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Documentation
+
+- Add design specs for trust framework, feedback flywheel, baseline, and multi-language rules
+  ([`90c8444`](https://github.com/prakharsingh/audit-packs/commit/90c8444d116fcdf3ef61e85936b3f3fcb0c442ab))
+
+Four approved brainstorming specs from docs/enhancements/2026-07-05-feature-backlog.md (items 1-3,
+  4, 6, 9).
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+- Add implementation plans for the four approved feature specs
+  ([`43e46c5`](https://github.com/prakharsingh/audit-packs/commit/43e46c5609c967d0539eb655313bcf518a67f596))
+
+Execution order: trust-framework → baseline-suppression → feedback-flywheel (consumes fingerprint +
+  suppression store from baseline) → multi-language-rules (independent, parallelizable).
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+- **trust**: Apply reality-check fixes to trust framework plan
+  ([`74459ce`](https://github.com/prakharsingh/audit-packs/commit/74459ce710cfd145a775f8999c2d37a39918bf14))
+
+- Task 9: fix _fence wrong arity (_fence("EVIDENCE", payload)), add UNTRUSTED delimiter assertion,
+  update note with real 2-arg signature - Task 7: add cli.py:1078 console sink and cli.py:30 import
+  to strip list; note SARIF is evidence-free (no change needed) - Task 4: add ordering constraint —
+  hoist workspace derivation before cli.py:1817 scanners call; add analyze()/assess() re-resolution
+  nuance - Task 4: fix action.yml inputs: citation (line 8, not 126-151) - Task 6: correct
+  url-credential regex note (masks user+password, host preserved) - Task 7: note _SECRET_ENGINES
+  intentional frozenset→set change
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+- **trust**: Document trust model, opt-in flag, and always-on redaction
+  ([`d5bb71f`](https://github.com/prakharsingh/audit-packs/commit/d5bb71f2632626f485fc97fc3b94d6c56cb144f7))
+
+### Features
+
+- **redact**: Pattern-based redact_evidence with fail-closed scrubbing
+  ([`1c45b10`](https://github.com/prakharsingh/audit-packs/commit/1c45b1056451e4d13ae4acd750740adfd70c83ba))
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Testing
+
+- **redact**: Avoid GitHub secret-scanning false positive in test fixture
+  ([`5282ae3`](https://github.com/prakharsingh/audit-packs/commit/5282ae3c71c409d586f010ec61d0313d45063766))
+
+Replace ghp_abcdefghij1234567890 with ghp_XXXXXXXXXXXXXXXXXXXX — same length, same prefix, exercises
+  the same regex, but uses a repeated 'X' body that cannot be mistaken for a real token by secret
+  scanners.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+
 ## v0.6.1 (2026-07-05)
 
 ### Bug Fixes
@@ -213,6 +328,7 @@ These directories contain local planning artefacts (implementation plans, design
 ---------
 
 Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
 
 ## v0.5.8 (2026-07-05)
 
