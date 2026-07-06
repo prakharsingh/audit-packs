@@ -35,7 +35,7 @@ from audit_packs_action.report import (
     build_coverage_matrix,
     build_sarif,
     gate_failed,
-    post_review,
+    upsert_summary_comment,
     write_job_summary,
 )
 from audit_packs_core.trust import TrustPolicy, repo_config_allowed, _TRUTHY
@@ -1845,7 +1845,6 @@ def main() -> int:
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     token = os.environ.get("GITHUB_TOKEN", "")
     pr_number = os.environ.get("PR_NUMBER", "")
-    commit_sha = os.environ.get("GITHUB_SHA", "")
 
     try:
         frameworks = normalize_frameworks(args.frameworks)
@@ -2028,9 +2027,6 @@ def main() -> int:
         )
         surfaced_count = sum(1 for sf in scored if sf.surfaced)
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
-        from audit_packs_action.report import build_comments
-
-        comments = build_comments(scored)
         summary = build_summary_comment(scored, threshold=threshold, weights=weights)
 
         if not repo:
@@ -2038,17 +2034,15 @@ def main() -> int:
 
         if pr_number and repo:
             try:
-                post_review(
-                    comments,
+                upsert_summary_comment(
                     summary,
                     repo=repo,
                     pr_number=pr_number,
                     token=token,
-                    commit_sha=commit_sha,
                 )
             except Exception as exc:
                 print(
-                    f"Warning: could not post PR review — {exc}\n"
+                    f"Warning: could not post PR summary comment — {exc}\n"
                     "  Compliance gate will still be applied.",
                     file=sys.stderr,
                 )

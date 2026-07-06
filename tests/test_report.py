@@ -10,12 +10,13 @@ from audit_packs_core.models import (
     AssessmentStatus,
 )
 from audit_packs_action.report import (
+    AUDIT_PACKS_MARKER,
     build_comments,
     build_summary_comment,
     gate_failed,
     build_coverage_matrix,
     build_sarif,
-    post_review,
+    upsert_summary_comment,
     write_job_summary,
 )
 
@@ -247,53 +248,96 @@ def test_build_sarif_result_has_location():
     assert loc["region"]["startLine"] == 11
 
 
-# --- post_review ---
+# --- upsert_summary_comment ---
 
 
-def test_post_review_calls_correct_github_url():
-    mock_resp = MagicMock()
-    with patch(
-        "audit_packs_action.report.requests.post", return_value=mock_resp
-    ) as mock_post:
-        post_review(
-            [{"path": "main.tf", "line": 1, "side": "RIGHT", "body": "x"}],
-            "Audit summary",
-            repo="org/repo",
-            pr_number="42",
-            token="ghp_test",
-            commit_sha="abc123",
+def test_upsert_creates_when_no_existing_comment():
+    """When no prior audit-packs comment exists, POST a new issue comment."""
+    mock_list = MagicMock()
+    mock_list.json.return_value = []
+    mock_list.headers = {}
+    mock_post = MagicMock()
+
+    with (
+        patch("audit_packs_action.report.requests.get", return_value=mock_list),
+        patch(
+            "audit_packs_action.report.requests.post", return_value=mock_post
+        ) as mock_post_call,
+    ):
+        upsert_summary_comment(
+            "body text", repo="org/repo", pr_number="42", token="ghp_tok"
         )
-    mock_post.assert_called_once()
-    url = mock_post.call_args[0][0]
-    assert url == "https://api.github.com/repos/org/repo/pulls/42/reviews"
+
+    mock_post_call.assert_called_once()
+    url = mock_post_call.call_args[0][0]
+    assert url == "https://api.github.com/repos/org/repo/issues/42/comments"
+    assert mock_post_call.call_args[1]["json"]["body"] == "body text"
+    mock_post.raise_for_status.assert_called_once()
 
 
-def test_post_review_sends_bearer_token_and_payload():
-    mock_resp = MagicMock()
-    with patch(
-        "audit_packs_action.report.requests.post", return_value=mock_resp
-    ) as mock_post:
-        post_review(
-            [],
-            "summary",
-            repo="org/repo",
-            pr_number="7",
-            token="ghp_secret",
-            commit_sha="deadbeef",
+def test_upsert_patches_existing_marked_comment():
+    """When a prior comment with the marker exists, PATCH it (no second POST)."""
+    existing_id = 9999
+    mock_list = MagicMock()
+    mock_list.json.return_value = [
+        {"id": existing_id, "body": f"{AUDIT_PACKS_MARKER}\n## Audit Packs Summary"}
+    ]
+    mock_list.headers = {}
+    mock_patch = MagicMock()
+
+    with (
+        patch("audit_packs_action.report.requests.get", return_value=mock_list),
+        patch("audit_packs_action.report.requests.post") as mock_post_call,
+        patch(
+            "audit_packs_action.report.requests.patch", return_value=mock_patch
+        ) as mock_patch_call,
+    ):
+        upsert_summary_comment(
+            "updated body", repo="org/repo", pr_number="42", token="ghp_tok"
         )
-    kwargs = mock_post.call_args[1]
-    assert kwargs["headers"]["Authorization"] == "Bearer ghp_secret"
-    assert kwargs["json"]["commit_id"] == "deadbeef"
-    assert kwargs["json"]["event"] == "COMMENT"
-    mock_resp.raise_for_status.assert_called_once()
+
+    mock_post_call.assert_not_called()
+    mock_patch_call.assert_called_once()
+    url = mock_patch_call.call_args[0][0]
+    assert url == f"https://api.github.com/repos/org/repo/issues/comments/{existing_id}"
+    assert mock_patch_call.call_args[1]["json"]["body"] == "updated body"
+    mock_patch.raise_for_status.assert_called_once()
 
 
-def test_post_review_propagates_http_error():
-    mock_resp = MagicMock()
-    mock_resp.raise_for_status.side_effect = requests.HTTPError("403 Forbidden")
-    with patch("audit_packs_action.report.requests.post", return_value=mock_resp):
+def test_upsert_propagates_http_error():
+    mock_list = MagicMock()
+    mock_list.json.return_value = []
+    mock_list.headers = {}
+    mock_post = MagicMock()
+    mock_post.raise_for_status.side_effect = requests.HTTPError("403 Forbidden")
+
+    with (
+        patch("audit_packs_action.report.requests.get", return_value=mock_list),
+        patch("audit_packs_action.report.requests.post", return_value=mock_post),
+    ):
         with pytest.raises(requests.HTTPError):
-            post_review([], "s", repo="r/r", pr_number="1", token="t", commit_sha="s")
+            upsert_summary_comment("body", repo="r/r", pr_number="1", token="t")
+
+
+# --- build_summary_comment marker + findings section ---
+
+
+def test_build_summary_comment_has_marker():
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
+    scored = [_scored_finding()]
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert summary.startswith(AUDIT_PACKS_MARKER)
+
+
+def test_build_summary_comment_includes_finding_detail():
+    """Surfaced findings are listed with file:line and evidence in the comment body."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
+    scored = [_scored_finding()]
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "main.tf:11" in summary
+    assert "encrypted = false" in summary
 
 
 def test_write_job_summary_appends_to_file(tmp_path):
@@ -307,6 +351,17 @@ def test_write_job_summary_appends_to_file(tmp_path):
 def test_write_job_summary_noop_without_env(tmp_path):
     with patch.dict("os.environ", {}, clear=True):
         write_job_summary("should not crash")  # no exception, no file created
+
+
+def test_write_job_summary_survives_unwritable_path(tmp_path, capsys):
+    """An unwritable GITHUB_STEP_SUMMARY path prints a warning, never raises."""
+    bad_path = str(tmp_path / "nonexistent_dir" / "readonly_subdir" / "summary.md")
+    with patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": bad_path}):
+        # Simulate an OSError by making makedirs fail
+        with patch("os.makedirs", side_effect=OSError("Permission denied")):
+            write_job_summary("content")  # must not raise
+    captured = capsys.readouterr()
+    assert "Warning" in captured.err
 
 
 # --- Task 9: Report Extension Tests ---

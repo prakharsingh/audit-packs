@@ -2,6 +2,7 @@ import html
 import importlib.metadata
 import json
 import os
+import sys
 
 import requests
 from audit_packs_core.models import (
@@ -34,6 +35,37 @@ _SARIF_LEVEL = {
     "critical": "error",
 }
 
+# Hidden marker embedded in the PR issue comment so each run can find and
+# update the same comment rather than posting a new one.
+AUDIT_PACKS_MARKER = "<!-- audit-packs-summary -->"
+
+
+def _finding_body(sf) -> str:
+    """Render a single surfaced ScoredFinding as a Markdown block."""
+    result = sf.result
+    cf = result.control_finding
+    f = cf.finding
+    comps = sf.components
+    score_pct = round(sf.finding_score * 100)
+
+    breakdown = (
+        f"rule {round(comps.rule_confidence * 100)}% · "
+        f"evidence {round(comps.evidence_confidence * 100)}% · "
+        f"consensus {round(comps.model_consensus * 100)}% · "
+        f"history {round(comps.historical_precision * 100)}% · "
+        f"severity {round(comps.control_severity * 100)}% · "
+        f"flow {round(comps.flow_confidence * 100)}%"
+    )
+
+    return (
+        f"**[{cf.framework.upper()} / {cf.control_id} — {cf.control_title}]**  score: {score_pct}%\n"
+        f"- Severity: `{f.severity}`  |  Engine: `{f.engine}` (`{f.check_id}`)\n"
+        f"- Finding: {f.message}\n"
+        f"- Score breakdown: {breakdown}\n"
+        f"Evidence: `{f.evidence}`\n"
+        f"Rationale: {result.rationale}"
+    )
+
 
 def build_comments(scored_findings: list) -> list[dict]:
     """Build PR review comments for surfaced ScoredFindings."""
@@ -41,35 +73,19 @@ def build_comments(scored_findings: list) -> list[dict]:
     for sf in scored_findings:
         if not sf.surfaced:
             continue
-        result = sf.result
-        cf = result.control_finding
-        f = cf.finding
-        comps = sf.components
-        score_pct = round(sf.finding_score * 100)
-
-        breakdown = (
-            f"rule {round(comps.rule_confidence * 100)}% · "
-            f"evidence {round(comps.evidence_confidence * 100)}% · "
-            f"consensus {round(comps.model_consensus * 100)}% · "
-            f"history {round(comps.historical_precision * 100)}% · "
-            f"severity {round(comps.control_severity * 100)}% · "
-            f"flow {round(comps.flow_confidence * 100)}%"
+        f = sf.result.control_finding.finding
+        comments.append(
+            {"path": f.file, "line": f.line, "side": "RIGHT", "body": _finding_body(sf)}
         )
-
-        body = (
-            f"**[{cf.framework.upper()} / {cf.control_id} — {cf.control_title}]**  score: {score_pct}%\n"
-            f"- Severity: `{f.severity}`  |  Engine: `{f.engine}` (`{f.check_id}`)\n"
-            f"- Finding: {f.message}\n"
-            f"- Score breakdown: {breakdown}\n"
-            f"Evidence: `{f.evidence}`\n"
-            f"Rationale: {result.rationale}"
-        )
-        comments.append({"path": f.file, "line": f.line, "side": "RIGHT", "body": body})
     return comments
 
 
 def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> str:
-    """Build the summary comment posted once after inline comments."""
+    """Build the single updatable PR summary comment for this run.
+
+    The body is prefixed with AUDIT_PACKS_MARKER so upsert_summary_comment can
+    locate and overwrite a prior comment left by this action.
+    """
     from collections import defaultdict
 
     by_framework: dict[str, list] = defaultdict(list)
@@ -78,6 +94,7 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
         by_framework[fw].append(sf)
 
     lines = [
+        AUDIT_PACKS_MARKER,
         "## Audit Packs Summary",
         "| Framework | Findings | Suppressed | Avg Score |",
         "|---|---|---|---|",
@@ -114,6 +131,16 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
         ]
     )
     lines.append(f"Score = {weight_formula}")
+
+    surfaced_findings = [sf for sf in all_scored if sf.surfaced]
+    if surfaced_findings:
+        lines.append("")
+        lines.append("### Findings")
+        for sf in surfaced_findings:
+            f = sf.result.control_finding.finding
+            lines.append(f"\n**`{f.file}:{f.line}`**")
+            lines.append(_finding_body(sf))
+
     return "\n".join(lines)
 
 
@@ -371,28 +398,75 @@ def build_sarif(control_findings: list[ControlFinding]) -> dict:
 
 
 def write_job_summary(content: str) -> None:
-    """Append *content* to the GitHub Actions job summary file."""
+    """Append *content* to the GitHub Actions job summary file.
+
+    Failures are non-fatal: a warning is printed to stderr so the rest of the
+    action (gate, outputs) can still complete even if the summary path is
+    unwritable (e.g. a stale container mount).
+    """
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not summary_path:
         return
-    with open(summary_path, "a") as fh:
-        fh.write(content)
-        fh.write("\n")
+    try:
+        parent = os.path.dirname(summary_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(summary_path, "a") as fh:
+            fh.write(content)
+            fh.write("\n")
+    except OSError as exc:
+        print(
+            f"Warning: could not write job summary to {summary_path!r}: {exc}",
+            file=sys.stderr,
+        )
 
 
-def post_review(comments, summary, *, repo, pr_number, token, commit_sha) -> None:
-    url = f"https://api.github.com/repos/{repo}/pulls/{pr_number}/reviews"
+def upsert_summary_comment(body: str, *, repo: str, pr_number: str, token: str) -> None:
+    """Create or update the audit-packs summary issue comment on a PR.
+
+    Searches for a prior comment containing AUDIT_PACKS_MARKER (following
+    pagination). If found, PATCHes it in place so subsequent runs edit the same
+    comment rather than stacking new ones. If not found, POSTs a new comment.
+    """
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
     }
-    payload = {
-        "commit_id": commit_sha,
-        "body": summary,
-        "event": "COMMENT",
-        "comments": comments,
-    }
-    resp = requests.post(url, json=payload, headers=headers, timeout=30)
+    base = f"https://api.github.com/repos/{repo}"
+
+    # Search existing issue comments for our marker
+    existing_id = None
+    url = f"{base}/issues/{pr_number}/comments?per_page=100"
+    while url and existing_id is None:
+        resp = requests.get(url, headers=headers, timeout=30)
+        resp.raise_for_status()
+        for comment in resp.json():
+            if AUDIT_PACKS_MARKER in comment.get("body", ""):
+                existing_id = comment["id"]
+                break
+        # Follow Link header for pagination
+        link = resp.headers.get("Link", "")
+        url = None
+        for part in link.split(","):
+            part = part.strip()
+            if 'rel="next"' in part:
+                url = part[part.index("<") + 1 : part.index(">")]
+                break
+
+    if existing_id:
+        resp = requests.patch(
+            f"{base}/issues/comments/{existing_id}",
+            json={"body": body},
+            headers=headers,
+            timeout=30,
+        )
+    else:
+        resp = requests.post(
+            f"{base}/issues/{pr_number}/comments",
+            json={"body": body},
+            headers=headers,
+            timeout=30,
+        )
     resp.raise_for_status()
 
 

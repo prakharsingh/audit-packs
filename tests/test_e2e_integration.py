@@ -123,24 +123,42 @@ def check_credentials():
             }
         ]
 
-        mock_post_review = MagicMock()
-        mock_post_review.status_code = 200
+        # upsert_summary_comment GETs the existing comments list (returns empty →
+        # no prior marker comment), then POSTs a new issue comment.
+        mock_list_comments = MagicMock()
+        mock_list_comments.status_code = 200
+        mock_list_comments.json.return_value = []
+        mock_list_comments.headers = {}
 
-        def mock_requests_get(url, *args, **kwargs):
+        mock_post_comment = MagicMock()
+        mock_post_comment.status_code = 201
+
+        def mock_report_requests_get(url, *args, **kwargs):
+            # List-comments call from upsert_summary_comment
+            if "/issues/42/comments" in url:
+                return mock_list_comments
+            raise RuntimeError(f"Unexpected GET to report layer: {url}")
+
+        def mock_evidence_requests_get(url, *args, **kwargs):
             if "/pulls/42/commits" in url:
                 return mock_get_commits
             elif "/pulls/42" in url:
                 return mock_get_pr
-            raise RuntimeError(f"Unexpected GET request to {url}")
+            raise RuntimeError(f"Unexpected GET to evidence layer: {url}")
 
         with (
             patch.dict(os.environ, env),
             patch(
                 "audit_packs_evidence.evidence.requests.get",
-                side_effect=mock_requests_get,
+                side_effect=mock_evidence_requests_get,
             ),
             patch(
-                "audit_packs_action.report.requests.post", return_value=mock_post_review
+                "audit_packs_action.report.requests.get",
+                side_effect=mock_report_requests_get,
+            ),
+            patch(
+                "audit_packs_action.report.requests.post",
+                return_value=mock_post_comment,
             ) as mock_post,
         ):
             # 4. Execute the pipeline e2e
@@ -149,18 +167,17 @@ def check_credentials():
             # The severity gate should fail (exiting with 1) because CKV_AWS_19 is a high-severity finding
             assert exit_code == 1, "E2E pipeline did not trip on the high severity gate"
 
-            # Check that requests to post PR comments were made
+            # Check that a PR summary comment was posted (upsert path: no prior comment → POST)
             mock_post.assert_called_once()
-            post_payload = mock_post.call_args[1]["json"]
-            assert post_payload["event"] == "COMMENT"
-            # Verify PR review comments payload contains inline comments
-            comments = post_payload["comments"]
-            assert len(comments) > 0, "No review comments generated for the PR review"
-
-            # Check that the review comments are mapped to the vulnerable files in the diff
-            comment_files = {c["path"] for c in comments}
-            assert "terragoat/s3.tf" in comment_files
-            assert "pygoat/vulnerable_app.py" in comment_files
+            post_url = mock_post.call_args[0][0]
+            assert "/issues/42/comments" in post_url
+            post_body = mock_post.call_args[1]["json"]["body"]
+            assert "Audit Packs Summary" in post_body
+            # Finding detail (file paths from the diff) should be in the comment
+            assert (
+                "terragoat/s3.tf" in post_body
+                or "pygoat/vulnerable_app.py" in post_body
+            )
 
             # 5. Verify the e2e outputs are created in the workspace root
             oscal_json = os.path.join(tmpdir, "oscal.json")
