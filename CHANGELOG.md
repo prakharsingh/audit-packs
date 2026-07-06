@@ -1,6 +1,33 @@
 # CHANGELOG
 
 
+## v0.7.2 (2026-07-06)
+
+### Bug Fixes
+
+- **soc2-agent**: Don't flag src/scripts/ as deployment artifacts in SOC2-001
+  ([`d43d56e`](https://github.com/prakharsingh/audit-packs/commit/d43d56e929ab38e3640a2dd36791d71b0652f993))
+
+SOC2-001 matched any file with "scripts" anywhere in its path, causing false positives on
+  application code like src/scripts/scrapers/*.py. The intent is to flag top-level deployment/CI
+  scripts, not files buried under src/.
+
+Fix: treat "scripts" as a deploy signal only when the path does NOT also contain a "src" segment.
+  Top-level scripts/ directories still trigger the rule; src/scripts/** no longer does.
+
+Adds two regression tests: the exact dubaideals false-positive path and a positive assertion that
+  scripts/ at root is still caught.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Chores
+
+- Update uv.lock after version bump
+  ([`79248dc`](https://github.com/prakharsingh/audit-packs/commit/79248dca0abb3084a7128a41236b9a903c7b6e63))
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+
 ## v0.7.1 (2026-07-06)
 
 ### Bug Fixes
