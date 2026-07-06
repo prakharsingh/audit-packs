@@ -97,8 +97,8 @@ The action posts an evidence-backed PR summary comment (diff-filtered, updated i
 | `tfsec-enabled` | `true` | Enable tfsec Terraform security checks. |
 | `gitleaks-enabled` | `true` | Enable gitleaks secret detection. |
 | `allow-repo-config` | `false` | Trust repo-supplied configuration (ast-rules/, scanner plugins, audit-models.yaml base_url/api_key_env). The scanned repository is untrusted by default — only enable for repositories you fully control. |
-| `redact-engines` | `""` | Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines unless you also set allow-repo-config=false (the default). |
-| `github-token` | `${{ github.token }}` | GitHub token used to post inline PR review comments. Defaults to the workflow's automatic token. |
+| `redact-engines` | `""` | Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines. |
+| `github-token` | `${{ github.token }}` | GitHub token used to post the PR summary comment. Defaults to the workflow's automatic token. |
 | `pr-number` | `${{ github.event.pull_request.number }}` | Pull request number to comment on. Defaults to the number of the triggering pull_request event (empty on non-PR events). |
 
 ### Trusting repo-supplied configuration
@@ -241,7 +241,7 @@ For the full per-control matrix — every automated control across all framework
 
 | Mode | What runs | Use case |
 |---|---|---|
-| `diff` | PR inline comments + severity gate | Fast PR feedback; no posture outputs |
+| `diff` | PR summary comment + severity gate | Fast PR feedback; no posture outputs |
 | `full` | Coverage matrix, OSCAL, aggregate SARIF | Scheduled compliance snapshots; no PR gate |
 | `both` | All of the above (default) | Recommended for PRs — gate on every push, posture on every merge |
 
@@ -275,7 +275,7 @@ Detection agents  ► SARIF ─┴──► normalize ──► Finding[]       
                                       │
                     ┌─────────────────┼──────────────────────┐
                     ▼                 ▼                       ▼
-             PR inline comments  severity gate         posture outputs
+             PR summary comment  severity gate         posture outputs
              (control-tagged,    (exit 1 if ≥          (OSCAL, coverage
               evidence-backed)    fail-on threshold)     matrix, SARIF)
 ```
