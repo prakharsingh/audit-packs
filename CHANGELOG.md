@@ -1,6 +1,44 @@
 # CHANGELOG
 
 
+## v0.7.6 (2026-07-06)
+
+### Bug Fixes
+
+- **report**: Apply 15 code-review findings from max-effort review
+  ([`4fabfc7`](https://github.com/prakharsingh/audit-packs/commit/4fabfc7c87112c31159d63a224432b8c73e216de))
+
+Correctness fixes: - upsert_summary_comment: fix null-body TypeError (`get("body") or ""` guards
+  GitHub's "body": null on minimized/deleted comments) - upsert_summary_comment: move
+  AUDIT_PACKS_MARKER prepend out of build_summary_comment so Slack / Jira callers receive clean
+  Markdown - upsert_summary_comment: add 65 000-char body size guard (GitHub limit 65536) -
+  upsert_summary_comment: use str.find() instead of str.index() for Link header parsing to avoid
+  ValueError on malformed parts - upsert_summary_comment: guard resp.json() list type before
+  iterating - create_jira_issue: remove duplicate findings loop — summary already carries the ###
+  Findings section, so the explicit per-finding loop doubled every entry - _finding_body: escape
+  evidence backticks with double-backtick delimiters - build_summary_comment: guard f.line == 0 →
+  renders "(file)" instead of ":0" - _write_github_output: add try/except OSError + makedirs (same
+  Docker-mount hardening already applied to write_job_summary) - cli.py else clause: report the
+  correct missing variable name (GITHUB_REPOSITORY vs PR_NUMBER) when only one of the two is unset
+
+Tests: - assert GET raise_for_status called in happy-path upsert tests - add
+  test_upsert_propagates_get_http_error (GET 401 propagates) - add
+  test_upsert_skips_null_body_comments (body=None doesn't TypeError) - add
+  test_upsert_follows_pagination (marker on page 2 → PATCH not POST) - improve
+  test_upsert_patches_existing_marked_comment: two-element list so the AUDIT_PACKS_MARKER filter is
+  meaningfully exercised - update test_build_summary_comment_has_marker → has_no_marker (marker is
+  now prepended by upsert_summary_comment, not build_summary_comment)
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+### Chores
+
+- Sync uv.lock after rebase
+  ([`83f2e71`](https://github.com/prakharsingh/audit-packs/commit/83f2e71b3bfe055acfcd0bb494d196e28638f2e9))
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+
 ## v0.7.5 (2026-07-06)
 
 ### Bug Fixes
