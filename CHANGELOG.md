@@ -1,6 +1,32 @@
 # CHANGELOG
 
 
+## v0.7.4 (2026-07-06)
+
+### Bug Fixes
+
+- **soc2**: Generalize src/ guard to all deploy segments; drop unused entrypoint remaps
+  ([`3235494`](https://github.com/prakharsingh/audit-packs/commit/323549416553938b336be09e9297827d63549299))
+
+The src/ exclusion that silenced false positives on src/scripts/ paths was only applied to the
+  'scripts' segment. Any file under src/infra/, src/deploy/, src/release/, or src/ci/ would still
+  fire SOC2-001 via the _deploy_segments branch — the exact same class of false positive.
+
+Apply the guard uniformly: any path containing a 'src' component is treated as application code
+  regardless of which segment matched. Adds two regression tests (src/infra no-fire, top-level infra
+  fires).
+
+Also remove three unused file-command remaps (GITHUB_ENV, GITHUB_STATE, GITHUB_PATH) from
+  entrypoint.sh — only GITHUB_STEP_SUMMARY and GITHUB_OUTPUT are consumed by the Python entrypoint.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Chores
+
+- Update uv.lock after rebase
+  ([`804c311`](https://github.com/prakharsingh/audit-packs/commit/804c3119db4de31c12054221dc4799ca87c43d70))
+
+
 ## v0.7.3 (2026-07-06)
 
 ### Bug Fixes

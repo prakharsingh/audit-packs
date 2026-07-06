@@ -1,6 +1,6 @@
 [project]
 name = "audit-packs-mapping"
-version = "0.7.3"
+version = "0.7.4"
 description = "Compliance mapping, coverage, and OSCAL export for audit-packs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
