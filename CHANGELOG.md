@@ -1,6 +1,32 @@
 # CHANGELOG
 
 
+## v0.7.3 (2026-07-06)
+
+### Bug Fixes
+
+- **docker**: Remap runner file-command paths to container mount point
+  ([`125d3ba`](https://github.com/prakharsingh/audit-packs/commit/125d3bab9abc3a20b1d2736313443b731d7d34b5))
+
+The runner passes GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_ENV, GITHUB_STATE, and GITHUB_PATH as
+  host-absolute paths (/home/runner/work/_temp/_runner_file_commands/…). Inside the Docker container
+  that directory is mounted as /github/file_commands/. Python's open() in append mode creates the
+  file at the host path inside the container's ephemeral layer — the runner never sees what was
+  written, so the job summary and step outputs were silently dropped.
+
+Fix: remap all five variables to /github/file_commands/<basename> in entrypoint.sh before exec-ing
+  Python.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Chores
+
+- Update uv.lock after version bump
+  ([`17a5ad0`](https://github.com/prakharsingh/audit-packs/commit/17a5ad0f15fb54bd998560f5bea8a99d89ffcdfb))
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+
 ## v0.7.2 (2026-07-06)
 
 ### Bug Fixes
