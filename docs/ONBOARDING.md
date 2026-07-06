@@ -214,8 +214,7 @@ Set `ADJUDICATION_MODE=off` to make zero LLM calls. This is the default.
 ```
 packages/
   core/src/audit_packs_core/
-    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult
-                    (frozen dataclasses); enums; SEVERITIES
+    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult — all frozen dataclasses; enums; SEVERITIES
     diff.py         parse_unified_diff() → {file: set[line]}
     normalize.py    sarif_to_findings(); extract_rule_confidences()
     dataflow.py     extract_data_flows() (Python/HCL/YAML); flow_confidence()
@@ -375,7 +374,8 @@ controls:
 
 `audit-packs pack validate` (`cli.py`) adds further checks:
 
-- The `crosswalk` key must be `nist-800-53`; a non-matching value produces a warning (not an error).
+- `schema_version`, `framework`, `title`, and `controls` must all be present as top-level keys; any missing key is a hard error that aborts validation (cli.py:1206–1213).
+- If the `crosswalk` key is present, its value should be `nist-800-53`; any other value produces a warning (not an error) — the key itself is optional (cli.py:1221–1226).
 - Each control's `maps_to` IDs are verified against the NIST pack; unknown IDs are reported as validation errors. At runtime, however, unknown `maps_to` IDs silently resolve to zero findings — `map_findings()` calls `canon_checks.get(nist_id, [])` and simply returns nothing for unrecognised IDs.
 
 Severity vocabulary (`low`, `medium`, `high`, `critical`) is a project convention; neither `load_pack()` nor `pack validate` rejects invalid values.
