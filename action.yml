@@ -1,5 +1,5 @@
 name: "Audit Packs"
-description: "Map IaC findings to compliance controls and post evidence-backed inline PR comments."
+description: "Map IaC findings to compliance controls and post an evidence-backed PR summary comment."
 
 branding:
   icon: "shield"

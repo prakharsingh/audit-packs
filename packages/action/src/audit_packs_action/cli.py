@@ -932,7 +932,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # Required for posting PR review inline comments
+      pull-requests: write # Required to post the PR summary comment
 
     steps:
       - name: Checkout Code
