@@ -1,7 +1,7 @@
 """AI ensemble adjudication for compliance findings.
 
 IO boundary: makes HTTP calls to LLM provider APIs.
-Pipeline: Detector → (Verifier ‖ Adversarial) → Judge (sequential with parallel Round 2).
+Pipeline: detector → (verifier ‖ challenger) → consensus (sequential with parallel Round 2).
 Returns AdjudicationResult with float confidence scores.
 """
 

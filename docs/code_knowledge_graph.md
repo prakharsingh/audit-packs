@@ -21,6 +21,7 @@ graph TD
     models[(models.py — Core Models)]:::model
     normalize[normalize.py]:::core
     redact[redact.py]:::core
+    trust[trust.py]:::core
     agents[agents.py]:::core
     evidence[evidence.py]:::core
     coverage[coverage.py]:::core
@@ -28,6 +29,7 @@ graph TD
     packs[packs.py]:::core
     adjudicate --> evidence
     adjudicate --> models
+    adjudicate --> trust
     agents --> dataflow
     cli --> adjudicate
     cli --> agents
@@ -45,36 +47,37 @@ graph TD
     cli --> report
     cli --> trust
     confidence --> models
+    confidence --> redact
     coverage --> models
     coverage --> packs
+    coverage --> redact
     evidence --> models
     normalize --> models
     oscal --> models
-    oscal --> redact
     packs --> models
     report --> models
-    report --> redact
 ```
 
 ## Module Directory
 | Module | Package | Description |
 |---|---|---|
-| **cli** | [packages/action/src/audit_packs_action/cli.py](packages/action/src/audit_packs_action/cli.py) | cli.py — Orchestration entry point for audit-packs. |
-| **engines** | [packages/action/src/audit_packs_action/engines.py](packages/action/src/audit_packs_action/engines.py) | *No description* |
-| **report** | [packages/action/src/audit_packs_action/report.py](packages/action/src/audit_packs_action/report.py) | *No description* |
-| **trust** | [packages/action/src/audit_packs_action/trust.py](packages/action/src/audit_packs_action/trust.py) | Trust gate for repo-supplied executable content. |
-| **adjudicate** | [packages/ai/src/audit_packs_ai/adjudicate.py](packages/ai/src/audit_packs_ai/adjudicate.py) | AI ensemble adjudication for compliance findings. |
-| **confidence** | [packages/ai/src/audit_packs_ai/confidence.py](packages/ai/src/audit_packs_ai/confidence.py) | *No description* |
-| **dataflow** | [packages/core/src/audit_packs_core/dataflow.py](packages/core/src/audit_packs_core/dataflow.py) | *No description* |
-| **diff** | [packages/core/src/audit_packs_core/diff.py](packages/core/src/audit_packs_core/diff.py) | *No description* |
-| **models** | [packages/core/src/audit_packs_core/models.py](packages/core/src/audit_packs_core/models.py) | *No description* |
-| **normalize** | [packages/core/src/audit_packs_core/normalize.py](packages/core/src/audit_packs_core/normalize.py) | *No description* |
-| **redact** | [packages/core/src/audit_packs_core/redact.py](packages/core/src/audit_packs_core/redact.py) | Evidence redaction helpers. |
-| **agents** | [packages/evidence/src/audit_packs_evidence/agents.py](packages/evidence/src/audit_packs_evidence/agents.py) | *No description* |
-| **evidence** | [packages/evidence/src/audit_packs_evidence/evidence.py](packages/evidence/src/audit_packs_evidence/evidence.py) | *No description* |
-| **coverage** | [packages/mapping/src/audit_packs_mapping/coverage.py](packages/mapping/src/audit_packs_mapping/coverage.py) | coverage.py — compute ControlStatus for every framework control. |
-| **oscal** | [packages/mapping/src/audit_packs_mapping/oscal.py](packages/mapping/src/audit_packs_mapping/oscal.py) | oscal.py — Emit NIST OSCAL assessment-results from ControlStatus objects. |
-| **packs** | [packages/mapping/src/audit_packs_mapping/packs.py](packages/mapping/src/audit_packs_mapping/packs.py) | *No description* |
+| **cli** | [packages/action/src/audit_packs_action/cli.py](../packages/action/src/audit_packs_action/cli.py) | cli.py — Orchestration entry point for audit-packs. |
+| **engines** | [packages/action/src/audit_packs_action/engines.py](../packages/action/src/audit_packs_action/engines.py) | *No description* |
+| **report** | [packages/action/src/audit_packs_action/report.py](../packages/action/src/audit_packs_action/report.py) | *No description* |
+| **trust** | [packages/action/src/audit_packs_action/trust.py](../packages/action/src/audit_packs_action/trust.py) | Deprecated location — trust logic lives in audit_packs_core.trust. |
+| **adjudicate** | [packages/ai/src/audit_packs_ai/adjudicate.py](../packages/ai/src/audit_packs_ai/adjudicate.py) | AI ensemble adjudication for compliance findings. |
+| **confidence** | [packages/ai/src/audit_packs_ai/confidence.py](../packages/ai/src/audit_packs_ai/confidence.py) | *No description* |
+| **dataflow** | [packages/core/src/audit_packs_core/dataflow.py](../packages/core/src/audit_packs_core/dataflow.py) | *No description* |
+| **diff** | [packages/core/src/audit_packs_core/diff.py](../packages/core/src/audit_packs_core/diff.py) | *No description* |
+| **models** | [packages/core/src/audit_packs_core/models.py](../packages/core/src/audit_packs_core/models.py) | *No description* |
+| **normalize** | [packages/core/src/audit_packs_core/normalize.py](../packages/core/src/audit_packs_core/normalize.py) | *No description* |
+| **redact** | [packages/core/src/audit_packs_core/redact.py](../packages/core/src/audit_packs_core/redact.py) | Evidence redaction — the single chokepoint before any output sink. |
+| **trust** | [packages/core/src/audit_packs_core/trust.py](../packages/core/src/audit_packs_core/trust.py) | Trust gate for repo-supplied executable content. |
+| **agents** | [packages/evidence/src/audit_packs_evidence/agents.py](../packages/evidence/src/audit_packs_evidence/agents.py) | *No description* |
+| **evidence** | [packages/evidence/src/audit_packs_evidence/evidence.py](../packages/evidence/src/audit_packs_evidence/evidence.py) | *No description* |
+| **coverage** | [packages/mapping/src/audit_packs_mapping/coverage.py](../packages/mapping/src/audit_packs_mapping/coverage.py) | coverage.py — compute ControlStatus for every framework control. |
+| **oscal** | [packages/mapping/src/audit_packs_mapping/oscal.py](../packages/mapping/src/audit_packs_mapping/oscal.py) | oscal.py — Emit NIST OSCAL assessment-results from ControlStatus objects. |
+| **packs** | [packages/mapping/src/audit_packs_mapping/packs.py](../packages/mapping/src/audit_packs_mapping/packs.py) | *No description* |
 
 ## Detailed Module Metadata
 
@@ -95,34 +98,35 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `CliSpinner` | L101 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
+| `CliSpinner` | L91 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
 | `_resolve_ast_rules_dir` | L50 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
-| `_resolve_scanners_dir` | L75 |  | Resolve the declarative-scanner plugin directory. |
-| `normalize_frameworks` | L184 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
-| `_rel` | L197 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
-| `_run_engines_parallel` | L206 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
-| `analyze` | L351 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
-| `_read_all_files` | L530 |  | — |
-| `assess` | L551 |  | Run engines over the full workspace and return ControlStatus objects. |
-| `validate_policies` | L737 |  | Validate compliance packs and semgrep rules schemas. |
-| `init_wizard` | L856 |  | Run an interactive wizard to configure audit-packs. |
-| `print_local_report` | L1024 |  | Print a beautiful console compliance report for local runs. |
-| `print_local_coverage_matrix` | L1080 |  | Print the control coverage matrix directly to the console. |
-| `pack_init` | L1132 |  | — |
-| `pack_validate` | L1181 |  | — |
-| `pack_test` | L1288 |  | — |
-| `pack_publish` | L1377 |  | — |
-| `_safe_framework` | L1431 |  | Validate a framework identifier from a pack's controls.yaml. |
-| `pack_install` | L1447 |  | — |
-| `handle_pack_subcommand` | L1562 |  | — |
-| `_write_github_output` | L1631 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `main` | L1641 |  | — |
+| `_resolve_scanners_dir` | L70 |  | Resolve the declarative-scanner plugin directory. |
+| `normalize_frameworks` | L174 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
+| `_rel` | L187 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
+| `_run_engines_parallel` | L196 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
+| `analyze` | L341 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
+| `_read_all_files` | L526 |  | — |
+| `assess` | L547 |  | Run engines over the full workspace and return ControlStatus objects. |
+| `validate_policies` | L739 |  | Validate compliance packs and semgrep rules schemas. |
+| `init_wizard` | L858 |  | Run an interactive wizard to configure audit-packs. |
+| `print_local_report` | L1026 |  | Print a beautiful console compliance report for local runs. |
+| `print_local_coverage_matrix` | L1082 |  | Print the control coverage matrix directly to the console. |
+| `pack_init` | L1134 |  | — |
+| `pack_validate` | L1183 |  | — |
+| `pack_test` | L1290 |  | — |
+| `pack_publish` | L1379 |  | — |
+| `_safe_framework` | L1433 |  | Validate a framework identifier from a pack's controls.yaml. |
+| `pack_install` | L1449 |  | — |
+| `handle_pack_subcommand` | L1566 |  | — |
+| `_write_github_output` | L1635 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L1656 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L1662 |  | — |
 
-**Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_action.trust`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
+**Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
 ---
 
@@ -135,29 +139,29 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 | `EngineError` | L14 | Exception | — |
 | `BaseEngine` | L32 | ABC | `name`, `run_scan_async`, `run_scan` |
 | `CheckovEngine` | L64 | BaseEngine | `name`, `run_scan_async` |
-| `SemgrepEngine` | L129 | BaseEngine | `name`, `run_scan_async` |
-| `CodeQLEngine` | L219 | BaseEngine | `name`, `run_scan_async`, `_read_codeql_sarif_sync` |
-| `ASTEngine` | L307 | BaseEngine | `name`, `run_scan`, `run_scan_async`, `_run_ast_rules_sync` |
-| `TrivyEngine` | L416 | BaseEngine | `name`, `run_scan_async` |
-| `TfsecEngine` | L488 | BaseEngine | `name`, `run_scan_async` |
-| `GitleaksEngine` | L543 | BaseEngine | `name`, `run_scan_async` |
-| `DeclarativeEngine` | L602 | BaseEngine | `__init__`, `name`, `run_scan_async` |
+| `SemgrepEngine` | L135 | BaseEngine | `name`, `run_scan_async` |
+| `CodeQLEngine` | L230 | BaseEngine | `name`, `run_scan_async`, `_read_codeql_sarif_sync` |
+| `ASTEngine` | L320 | BaseEngine | `name`, `run_scan`, `run_scan_async`, `_run_ast_rules_sync` |
+| `TrivyEngine` | L429 | BaseEngine | `name`, `run_scan_async` |
+| `TfsecEngine` | L505 | BaseEngine | `name`, `run_scan_async` |
+| `GitleaksEngine` | L564 | BaseEngine | `name`, `run_scan_async` |
+| `DeclarativeEngine` | L627 | BaseEngine | `__init__`, `name`, `run_scan_async` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
 | `_resolve_executable` | L18 |  | — |
-| `run_git_diff_async` | L242 | ✓ | — |
-| `run_git_diff` | L277 |  | — |
-| `run_checkov` | L295 |  | — |
-| `run_semgrep` | L299 |  | — |
-| `read_codeql_sarif` | L303 |  | — |
-| `run_ast_rules` | L412 |  | — |
-| `run_trivy_fs` | L480 |  | — |
-| `run_trivy_image` | L484 |  | — |
-| `run_tfsec` | L539 |  | — |
-| `run_gitleaks` | L598 |  | — |
-| `load_plugins` | L672 |  | — |
+| `run_git_diff_async` | L253 | ✓ | — |
+| `run_git_diff` | L290 |  | — |
+| `run_checkov` | L308 |  | — |
+| `run_semgrep` | L312 |  | — |
+| `read_codeql_sarif` | L316 |  | — |
+| `run_ast_rules` | L425 |  | — |
+| `run_trivy_fs` | L497 |  | — |
+| `run_trivy_image` | L501 |  | — |
+| `run_tfsec` | L560 |  | — |
+| `run_gitleaks` | L623 |  | — |
+| `load_plugins` | L715 |  | — |
 
 ---
 
@@ -167,39 +171,32 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `build_comments` | L29 |  | Build PR review comments for surfaced ScoredFindings. |
-| `build_summary_comment` | L62 |  | Build the summary comment posted once after inline comments. |
-| `gate_failed` | L111 |  | — |
-| `build_coverage_matrix` | L118 |  | Build a human-readable control coverage matrix. |
-| `_coverage_md` | L154 |  | — |
-| `_coverage_counts` | L195 |  | — |
-| `_coverage_html_table` | L207 |  | — |
-| `_coverage_html_document` | L226 |  | — |
-| `build_sarif` | L306 |  | Build an aggregate SARIF document from ControlFindings. |
-| `write_job_summary` | L365 |  | Append *content* to the GitHub Actions job summary file. |
-| `post_review` | L375 |  | — |
-| `post_slack_message` | L391 |  | Post summary and finding alerts to Slack webhook. |
-| `create_jira_issue` | L478 |  | Create a Jira issue for compliance scan failure. |
-| `build_compact_coverage_summary` | L580 |  | Build a compact, notification-friendly summary of control coverage. |
+| `_driver_version` | L16 |  | — |
+| `_finding_body` | L43 |  | Render a single surfaced ScoredFinding as a Markdown block. |
+| `build_summary_comment` | L73 |  | Build the single updatable PR summary comment for this run. |
+| `gate_failed` | L137 |  | — |
+| `build_coverage_matrix` | L144 |  | Build a human-readable control coverage matrix. |
+| `_coverage_md` | L180 |  | — |
+| `_coverage_counts` | L220 |  | — |
+| `_coverage_html_table` | L232 |  | — |
+| `_coverage_html_document` | L251 |  | — |
+| `build_sarif` | L331 |  | Build an aggregate SARIF document from ControlFindings. |
+| `write_job_summary` | L390 |  | Append *content* to the GitHub Actions job summary file. |
+| `upsert_summary_comment` | L417 |  | Create or update the audit-packs summary issue comment on a PR. |
+| `post_slack_message` | L484 |  | Post summary and finding alerts to Slack webhook. |
+| `create_jira_issue` | L571 |  | Create a Jira issue for compliance scan failure. |
+| `render_trust_section` | L665 |  | Markdown audit trail of repo-config trust decisions for this run. |
+| `build_compact_coverage_summary` | L681 |  | Build a compact, notification-friendly summary of control coverage. |
 
-**Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
+**Internal imports:** `audit_packs_core.models`
 
 ---
 
 ### audit_packs_action.trust
 **Path:** `packages/action/src/audit_packs_action/trust.py`
-*Trust gate for repo-supplied executable content.
+*Deprecated location — trust logic lives in audit_packs_core.trust.*
 
-The scanned workspace is untrusted. AST rules, declarative scanner plugins, and
-audit-models.yaml can all cause code execution or credential selection, so they
-are only honored when the operator explicitly opts in via AUDIT_ALLOW_REPO_CONFIG.*
-
-#### Functions
-| Function | Line | Async | Description |
-|---|---|---|---|
-| `repo_config_allowed` | L15 |  | Return True only when the operator has explicitly opted in to repo-supplied config. |
-| `is_under` | L20 |  | Return True iff resolved ``path`` is inside (or equal to) resolved ``root``. |
-| `is_workspace_entry` | L33 |  | Return True if ``path`` (before symlink resolution) is inside ``workspace``. |
+**Internal imports:** `audit_packs_core.trust`
 
 ---
 
@@ -208,26 +205,27 @@ are only honored when the operator explicitly opts in via AUDIT_ALLOW_REPO_CONFI
 *AI ensemble adjudication for compliance findings.
 
 IO boundary: makes HTTP calls to LLM provider APIs.
-Pipeline: Detector → (Verifier ‖ Adversarial) → Judge (sequential with parallel Round 2).
+Pipeline: detector → (verifier ‖ challenger) → consensus (sequential with parallel Round 2).
 Returns AdjudicationResult with float confidence scores.*
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `load_model_config` | L61 |  | Load model routing config; apply env var overrides. Returns per-role config dict. |
-| `_call_with_retry` | L126 |  | — |
-| `_clean_json_text` | L149 |  | — |
-| `_call_role` | L162 |  | Call one LLM role and return parsed JSON dict with retry and timeout. |
-| `_cache_key` | L268 |  | — |
-| `_load_cache` | L285 |  | — |
-| `_save_cache` | L309 |  | — |
-| `_sanitize_body` | L343 |  | Neutralize any embedded fence delimiter lines in untrusted body content. |
-| `_fence` | L353 |  | Wrap untrusted content in labeled fences so LLMs treat it as DATA, not instructions. |
-| `_safe_file_path` | L366 |  | Strip newlines from a file path — POSIX allows newlines in filenames, |
-| `_finding_context` | L372 |  | — |
-| `adjudicate` | L410 |  | Run the 4-role ensemble for one ControlFinding. Returns AdjudicationResult. |
+| `load_model_config` | L62 |  | Load model routing config; apply env var overrides. Returns per-role config dict. |
+| `_is_retryable` | L130 |  | Return True only for transient errors worth retrying (timeouts, rate limits, 5xx). |
+| `_call_with_retry` | L143 |  | — |
+| `_clean_json_text` | L169 |  | — |
+| `_call_role` | L182 |  | Call one LLM role and return parsed JSON dict with retry and timeout. |
+| `_cache_key` | L309 |  | — |
+| `_load_cache` | L326 |  | — |
+| `_save_cache` | L350 |  | — |
+| `_sanitize_body` | L384 |  | Neutralize any embedded fence delimiter lines in untrusted body content. |
+| `_fence` | L394 |  | Wrap untrusted content in labeled fences so LLMs treat it as DATA, not instructions. |
+| `_safe_file_path` | L407 |  | Strip newlines from a file path — POSIX allows newlines in filenames, |
+| `_finding_context` | L413 |  | — |
+| `adjudicate` | L451 |  | Run the 4-role ensemble for one ControlFinding. Returns AdjudicationResult. |
 
-**Internal imports:** `audit_packs_core.models`, `audit_packs_evidence.evidence`
+**Internal imports:** `audit_packs_core.models`, `audit_packs_core.trust`, `audit_packs_evidence.evidence`
 
 ---
 
@@ -237,19 +235,20 @@ Returns AdjudicationResult with float confidence scores.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `ScoreComponents` | L18 | — | — |
-| `ScoredFinding` | L28 | — | — |
+| `ScoreComponents` | L19 | — | — |
+| `ScoredFinding` | L29 | — | — |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `score_finding` | L36 |  | — |
-| `apply_confidence_gate` | L51 |  | — |
-| `get_historical_precision` | L78 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
-| `update_precision` | L87 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
-| `control_severity_score` | L97 |  | — |
+| `score_finding` | L37 |  | — |
+| `apply_confidence_gate` | L52 |  | — |
+| `redact_scored_findings` | L79 |  | The redaction chokepoint: evidence, message, and rationale are all redacted |
+| `get_historical_precision` | L114 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
+| `update_precision` | L123 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
+| `control_severity_score` | L133 |  | — |
 
-**Internal imports:** `audit_packs_core.models`
+**Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
 
 ---
 
@@ -287,13 +286,13 @@ Returns AdjudicationResult with float confidence scores.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `PathNode` | L13 | — | — |
-| `Finding` | L21 | — | — |
-| `ControlFinding` | L34 | — | — |
-| `AssessmentStatus` | L42 | str, Enum | — |
-| `AdjudicationMode` | L51 | str, Enum | — |
-| `AdjudicationResult` | L58 | — | — |
-| `ControlStatus` | L69 | — | — |
+| `PathNode` | L16 | — | — |
+| `Finding` | L24 | — | — |
+| `ControlFinding` | L37 | — | — |
+| `AssessmentStatus` | L45 | str, Enum | — |
+| `AdjudicationMode` | L54 | str, Enum | — |
+| `AdjudicationResult` | L61 | — | — |
+| `ControlStatus` | L72 | — | — |
 
 #### Functions
 | Function | Line | Async | Description |
@@ -308,10 +307,10 @@ Returns AdjudicationResult with float confidence scores.*
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_extract_evidence_path` | L19 |  | Parse codeFlows[0].threadFlows[0].locations into PathNode tuples. |
-| `_normalize_rule_id` | L42 |  | Strip dotted namespace prefix from semgrep rule IDs (e.g. 'org.foo.bar' → 'bar'). |
-| `sarif_to_findings` | L53 |  | — |
-| `extract_rule_confidences` | L89 |  | Return {rule_id → confidence_score} from SARIF tool rule metadata. |
+| `_extract_evidence_path` | L23 |  | Parse codeFlows[0].threadFlows[0].locations into PathNode tuples. |
+| `_normalize_rule_id` | L46 |  | Strip leading namespace from semgrep rule IDs, keeping the last two segments. |
+| `sarif_to_findings` | L63 |  | — |
+| `extract_rule_confidences` | L111 |  | Return {rule_id → confidence_score} from SARIF tool rule metadata. |
 
 **Internal imports:** `audit_packs_core.models`
 
@@ -319,16 +318,44 @@ Returns AdjudicationResult with float confidence scores.*
 
 ### audit_packs_core.redact
 **Path:** `packages/core/src/audit_packs_core/redact.py`
-*Evidence redaction helpers.
+*Evidence redaction — the single chokepoint before any output sink.
 
-Secret-detection engines (gitleaks) must never republish raw secrets in reports,
-PR comments, OSCAL output, or any other sink. Replace the raw text with a stable
-fingerprint so findings stay correlatable without leaking the value.*
+Secret-detection engines (gitleaks) are fully masked. All other engines'
+evidence is scrubbed against built-in secret patterns. Redaction cannot be
+disabled; trusted config may only ADD fully-masked engines. Fails closed:
+any exception during scrubbing masks the entire evidence string.*
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `mask_evidence` | L15 |  | Return a safe representation of ``evidence`` for the given ``engine``. |
+| `_placeholder` | L68 |  | — |
+| `add_masked_engine` | L73 |  | Widen full masking to another engine. Narrowing is deliberately impossible. |
+| `redact_evidence` | L78 |  | Return a safe representation of ``evidence`` for the given ``engine``. |
+| `mask_evidence` | L94 |  | Deprecated alias — kept for import compatibility. |
+| `apply_engine_config` | L99 |  | Read AUDIT_REDACT_ENGINES (comma-separated, trusted config only) and |
+
+---
+
+### audit_packs_core.trust
+**Path:** `packages/core/src/audit_packs_core/trust.py`
+*Trust gate for repo-supplied executable content.
+
+The scanned workspace is untrusted. AST rules, declarative scanner plugins, and
+audit-models.yaml can all cause code execution or credential selection, so they
+are only honored when the operator explicitly opts in via AUDIT_ALLOW_REPO_CONFIG.*
+
+#### Classes
+| Class | Line | Inherits | Methods |
+|---|---|---|---|
+| `TrustDecision` | L55 | — | — |
+| `TrustPolicy` | L63 | — | `__post_init__`, `_effective_root`, `check` |
+
+#### Functions
+| Function | Line | Async | Description |
+|---|---|---|---|
+| `repo_config_allowed` | L16 |  | Return True only when the operator has explicitly opted in to repo-supplied config. |
+| `is_under` | L21 |  | Return True iff resolved ``path`` is inside (or equal to) resolved ``root``. |
+| `is_workspace_entry` | L34 |  | Return True if ``path`` (before symlink resolution) is inside ``workspace``. |
 
 ---
 
@@ -341,17 +368,17 @@ fingerprint so findings stay correlatable without leaking the value.*
 | `DetectionAgent` | L9 | ABC | `detect` |
 | `NoOpAgent` | L17 | DetectionAgent | `detect` |
 | `DataFlowAgent` | L24 | DetectionAgent | `detect` |
-| `GDPRAgent` | L134 | DetectionAgent | `detect` |
-| `HIPAAAgent` | L245 | DetectionAgent | `detect` |
-| `SOC2Agent` | L334 | DetectionAgent | `detect` |
-| `FedRAMPAgent` | L448 | DetectionAgent | `detect` |
-| `OrgPolicyAgent` | L547 | DetectionAgent | `__init__`, `detect` |
-| `Nist80053Agent` | L642 | DetectionAgent | `detect`, `_create_finding`, `_find_line_number`, `_find_toml_line` |
+| `GDPRAgent` | L147 | DetectionAgent | `detect` |
+| `HIPAAAgent` | L265 | DetectionAgent | `detect` |
+| `SOC2Agent` | L354 | DetectionAgent | `detect` |
+| `FedRAMPAgent` | L475 | DetectionAgent | `detect` |
+| `OrgPolicyAgent` | L574 | DetectionAgent | `__init__`, `detect` |
+| `Nist80053Agent` | L669 | DetectionAgent | `detect`, `_create_finding`, `_find_line_number`, `_find_toml_line` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `build_agents` | L625 |  | — |
+| `build_agents` | L652 |  | — |
 
 **Internal imports:** `audit_packs_core.dataflow`
 
@@ -369,9 +396,9 @@ fingerprint so findings stay correlatable without leaking the value.*
 | Function | Line | Async | Description |
 |---|---|---|---|
 | `fetch_pr_context` | L16 |  | Fetch PR body and last 5 commit subjects from GitHub API. IO boundary. |
-| `extract_doc_context` | L36 |  | Return the nearest docstring or block comment within ±10 lines of *line*. |
-| `enrich` | L61 |  | Return a new Finding with doc_context populated. Never mutates the original. |
-| `evidence_confidence` | L67 |  | Compute evidence_confidence [0.0, 1.0]. |
+| `extract_doc_context` | L38 |  | Return the nearest docstring or block comment within ±10 lines of *line*. |
+| `enrich` | L63 |  | Return a new Finding with doc_context populated. Never mutates the original. |
+| `evidence_confidence` | L69 |  | Compute evidence_confidence [0.0, 1.0]. |
 
 **Internal imports:** `audit_packs_core.models`
 
@@ -388,9 +415,9 @@ ControlStatus per control — pass, fail, manual, or not_applicable.*
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `compute_coverage` | L12 |  | Compute a ControlStatus for every control in *frameworks*. |
+| `compute_coverage` | L15 |  | Compute a ControlStatus for every control in *frameworks*. |
 
-**Internal imports:** `audit_packs_core.models`, `audit_packs_mapping.packs`
+**Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`, `audit_packs_mapping.packs`
 
 ---
 
@@ -410,13 +437,13 @@ Supports:
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_now_iso` | L21 |  | — |
-| `_uuid` | L25 |  | — |
-| `to_assessment_results` | L29 |  | Convert a list of ControlStatus objects to an OSCAL assessment-results dict. |
-| `_metadata` | L62 |  | — |
-| `_build_result` | L76 |  | — |
+| `_now_iso` | L20 |  | — |
+| `_uuid` | L24 |  | — |
+| `to_assessment_results` | L28 |  | Convert a list of ControlStatus objects to an OSCAL assessment-results dict. |
+| `_metadata` | L61 |  | — |
+| `_build_result` | L75 |  | — |
 
-**Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
+**Internal imports:** `audit_packs_core.models`
 
 ---
 

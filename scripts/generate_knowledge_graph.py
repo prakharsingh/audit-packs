@@ -196,7 +196,7 @@ def generate_markdown(modules_data: dict) -> str:
             if data["docstring"]
             else "*No description*"
         )
-        md.append(f"| **{base}** | [{rel}]({rel}) | {doc} |")
+        md.append(f"| **{base}** | [{rel}](../{rel}) | {doc} |")
     md.append("")
 
     md.append("## Detailed Module Metadata")
