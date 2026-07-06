@@ -96,6 +96,31 @@ def test_soc2_001_triggers_on_deploy_segment():
     assert "SOC2-001" in rule_ids
 
 
+def test_soc2_001_no_false_positive_on_src_scripts():
+    """SOC2-001 should NOT flag Python files buried under src/scripts/ (app code, not deployment)."""
+    from audit_packs_evidence.agents import SOC2Agent
+
+    agent = SOC2Agent()
+    # Exact path pattern from the dubaideals false-positive report
+    sarif = agent.detect(
+        {
+            "packages/scraper/src/scripts/scrapers/talabat-app-scraper/ui2-proxy.py": "#!/usr/bin/env python3\nimport requests\n"
+        }
+    )
+    rule_ids = [r["ruleId"] for r in sarif["runs"][0]["results"]]
+    assert "SOC2-001" not in rule_ids
+
+
+def test_soc2_001_triggers_on_top_level_scripts():
+    """SOC2-001 still triggers for scripts/ at root (top-level deployment scripts dir)."""
+    from audit_packs_evidence.agents import SOC2Agent
+
+    agent = SOC2Agent()
+    sarif = agent.detect({"scripts/deploy.sh": "set -e\n./deploy.sh\n"})
+    rule_ids = [r["ruleId"] for r in sarif["runs"][0]["results"]]
+    assert "SOC2-001" in rule_ids
+
+
 # ---------------------------------------------------------------------------
 # DataFlowAgent cartesian explosion cap
 # ---------------------------------------------------------------------------

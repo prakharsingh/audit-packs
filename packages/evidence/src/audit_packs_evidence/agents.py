@@ -366,11 +366,15 @@ class SOC2Agent(DetectionAgent):
 
             # SOC2-001: Missing change-approval
             path_parts = set(file_path.lower().replace("\\", "/").split("/"))
-            _deploy_segments = {"deploy", "release", "infra", "scripts", "ci"}
+            _deploy_segments = {"deploy", "release", "infra", "ci"}
             _deploy_exts = (".sh", ".py", ".json", ".yaml", ".yml")
-            is_deploy_file = bool(path_parts & _deploy_segments) and any(
-                file_path.endswith(ext) for ext in _deploy_exts
-            )
+            # "scripts" is too broad on its own — src/scripts/ is application
+            # code, not a deployment artifact.  Only treat it as a deploy
+            # signal when it is NOT buried under a src/ directory.
+            has_scripts = "scripts" in path_parts and "src" not in path_parts
+            is_deploy_file = (
+                bool(path_parts & _deploy_segments) or has_scripts
+            ) and any(file_path.endswith(ext) for ext in _deploy_exts)
             if is_deploy_file:
                 has_approval = any(
                     re.search(
