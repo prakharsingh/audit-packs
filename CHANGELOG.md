@@ -1,6 +1,30 @@
 # CHANGELOG
 
 
+## v0.7.1 (2026-07-06)
+
+### Bug Fixes
+
+- **docker**: Add entrypoint.sh to set git safe.directory for runner workspace
+  ([`fa6eb11`](https://github.com/prakharsingh/audit-packs/commit/fa6eb117ad6ba7356cf218353fd6fcc9ffae87f2))
+
+Docker containers run as root; the GitHub Actions runner owns the workspace files. Git 2.35.2+
+  refuses to operate in directories with an owner mismatch, falling through to "Not a git
+  repository" (exit 129). This broke git diff for scan-mode=diff and scan-mode=both.
+
+Fix: wrap the Python entrypoint in a shell script that marks the mounted workspace as safe before
+  exec-ing the module.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+### Chores
+
+- Update uv.lock after version bump
+  ([`96eb419`](https://github.com/prakharsingh/audit-packs/commit/96eb419db8a477848630fbc0a2d3663fe07af8f5))
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+
 ## v0.7.0 (2026-07-06)
 
 ### Bug Fixes
