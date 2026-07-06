@@ -120,6 +120,16 @@ inputs:
     required: false
     default: ""
 
+  github-token:
+    description: "GitHub token used to post inline PR review comments. Defaults to the workflow's automatic token."
+    required: false
+    default: ${{ github.token }}
+
+  pr-number:
+    description: "Pull request number to comment on. Defaults to the number of the triggering pull_request event (empty on non-PR events)."
+    required: false
+    default: ${{ github.event.pull_request.number }}
+
 outputs:
   oscal-path:
     description: "Workspace-relative path to the OSCAL JSON output file."
@@ -160,7 +170,7 @@ runs:
     TRIVY_IMAGE:          ${{ inputs.trivy-image }}
     TFSEC_ENABLED:        ${{ inputs.tfsec-enabled }}
     GITLEAKS_ENABLED:     ${{ inputs.gitleaks-enabled }}
-    GITHUB_TOKEN:         ${{ github.token }}
-    PR_NUMBER:            ${{ github.event.pull_request.number }}
+    GITHUB_TOKEN:         ${{ inputs.github-token }}
+    PR_NUMBER:            ${{ inputs.pr-number }}
     AUDIT_ALLOW_REPO_CONFIG: ${{ inputs.allow-repo-config }}
     AUDIT_REDACT_ENGINES: ${{ inputs.redact-engines }}
