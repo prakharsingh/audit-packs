@@ -42,11 +42,11 @@ Supported frameworks: NIST 800-53, SOC 2, GDPR, HIPAA, ISO 27001, PCI-DSS, FedRA
 
 | Requirement | Version | Notes |
 |---|---|---|
-| Python | 3.11+ | `python3 --version` to check |
+| Python | 3.11.4+ | `python3 --version` to check |
 | git | any recent | needed by the diff path at test time |
 | Docker | any recent | only needed to build/run the action image |
 
-You do not need Checkov or Semgrep installed globally. The dev install (step 3) puts them on the `.venv/bin` PATH.
+`uv sync` does **not** install Checkov or Semgrep. Install them separately after activating the venv (`uv pip install checkov semgrep`), or use `pipx inject` in Option B. Missing scanners are skipped with a warning at runtime.
 
 ---
 
@@ -61,6 +61,9 @@ cd audit-packs
 
 # Install all workspace packages editably + dev deps in one step
 uv sync
+
+# Activate the virtual environment (or prefix commands with `uv run`)
+source .venv/bin/activate
 
 # Verify the CLI entry point works
 audit-packs --help
@@ -181,7 +184,7 @@ Every finding is scored on six signals before the gate is applied:
 | Control severity | 0.10 |
 | Historical precision | 0.10 |
 
-The default threshold is 0.70. Findings below it are suppressed when `ADJUDICATION_MODE=enforce`. Historical precision is tracked per engine+check_id in `.audit-cache/precision.json`.
+The default threshold is 0.70. Findings below it are suppressed when `ADJUDICATION_MODE=enforce`. Historical precision is tracked per `check_id:framework` in `.audit-cache/precision.json`.
 
 ### AI adjudication (optional)
 
@@ -211,11 +214,13 @@ Set `ADJUDICATION_MODE=off` to make zero LLM calls. This is the default.
 ```
 packages/
   core/src/audit_packs_core/
-    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult,
-                    ScoredFinding (frozen dataclasses); enums; SEVERITIES
+    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult
+                    (frozen dataclasses); enums; SEVERITIES
     diff.py         parse_unified_diff() → {file: set[line]}
     normalize.py    sarif_to_findings(); extract_rule_confidences()
     dataflow.py     extract_data_flows() (Python/HCL/YAML); flow_confidence()
+    redact.py       redact_evidence(); mask_evidence() — secret-aware field redaction
+    trust.py        TrustPolicy; TrustDecision; repo_config_allowed() — workspace trust gate
 
   mapping/src/audit_packs_mapping/
     packs.py        load_pack(); map_findings(); iter_controls()
@@ -237,11 +242,12 @@ packages/
                     DEFAULT_WEIGHTS; historical precision helpers
 
   action/src/audit_packs_action/
-    engines.py      CheckovEngine / SemgrepEngine / CodeQLEngine (async);
-                    ASTEngine (in-process AST visitors); run_git_diff()
-    report.py       build_comments(); build_summary_comment(); gate_failed();
+    engines.py      CheckovEngine / SemgrepEngine / CodeQLEngine / TrivyEngine /
+                    TfsecEngine / GitleaksEngine (async subprocess); ASTEngine /
+                    DeclarativeEngine (in-process); run_git_diff()
+    report.py       build_summary_comment(); gate_failed();
                     build_coverage_matrix(md/html); build_sarif();
-                    post_review() [GitHub IO]; write_job_summary()
+                    upsert_summary_comment() [GitHub IO]; write_job_summary()
     cli.py          analyze() + assess() + main() — env-driven orchestrator
 
 packs/
@@ -363,12 +369,16 @@ controls:
 
 ### Pack validation rules
 
-`load_pack()` in `packs.py` enforces these requirements and raises `ValueError` if they are not met:
+`load_pack()` in `packs.py` enforces only one requirement:
 
-- Top-level key `framework` (or `id`) **and** `controls` must be present; `load_pack()` raises `ValueError` if either is missing. `title`, `crosswalk`, and `schema_version` are conventional but not enforced by the loader.
-- Crosswalk packs must set `crosswalk: nist-800-53`.
-- Each control with `maps_to` must reference control IDs that exist in the NIST pack.
-- Severity vocabulary is fixed: `low`, `medium`, `high`, `critical`.
+- Top-level key `framework` (or `id`) **and** `controls` must be present; `load_pack()` raises `ValueError` if either is missing. `title`, `crosswalk`, and `schema_version` are conventional but not loader-enforced.
+
+`audit-packs pack validate` (`cli.py`) adds further checks:
+
+- The `crosswalk` key must be `nist-800-53`; a non-matching value produces a warning (not an error).
+- Each control's `maps_to` IDs are verified against the NIST pack; unknown IDs are reported as validation errors. At runtime, however, unknown `maps_to` IDs silently resolve to zero findings — `map_findings()` calls `canon_checks.get(nist_id, [])` and simply returns nothing for unrecognised IDs.
+
+Severity vocabulary (`low`, `medium`, `high`, `critical`) is a project convention; neither `load_pack()` nor `pack validate` rejects invalid values.
 
 ---
 
@@ -389,6 +399,7 @@ docker run --rm \
   -e SCAN_MODE=diff \
   -e ADJUDICATION_MODE=off \
   -e GITHUB_TOKEN=<your-token> \
+  -e GITHUB_REPOSITORY=owner/repo \
   -e PR_NUMBER=<pr-number> \
   -e BASE_REF=origin/main \
   -v "$(pwd):/github/workspace" \
