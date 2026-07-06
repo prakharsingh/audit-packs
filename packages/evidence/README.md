@@ -30,7 +30,7 @@ pip install audit-packs-evidence
 | Module | Key API Exports | Description |
 |---|---|---|
 | `audit_packs_evidence.evidence` | `enrich()`, `fetch_pr_context()`, `evidence_confidence()` | Fetches Git, PR, and local file context to attach cryptographic/audit-ready evidence strings. |
-| `audit_packs_evidence.agents` | `GDPRAgent`, `HIPAAAgent`, `SOC2Agent`, `FedRAMPAgent`, `OrgPolicyAgent`, `DataFlowAgent`, `Nist80053Agent` | Framework-specific detection agents running heuristics not coverable by traditional static engines. |
+| `audit_packs_evidence.agents` | `DetectionAgent` (ABC), `build_agents(frameworks, packs_dir)`, `GDPRAgent`, `HIPAAAgent`, `SOC2Agent`, `FedRAMPAgent`, `OrgPolicyAgent`, `DataFlowAgent`, `Nist80053Agent` | Abstract base class and factory for framework-specific detection agents running heuristics not coverable by traditional static engines. |
 
 ### 🔍 Specialized Detection Agents
 Some compliance controls require auditing codebase configuration states that standard IaC tools do not cover. The package bundles programmatic agents:

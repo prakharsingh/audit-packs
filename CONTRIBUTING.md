@@ -16,10 +16,21 @@ We enforce code quality standards before code can be committed:
   pre-commit run --all-files
   ```
 - **Linting & Formatting**: We use `ruff` and `ruff-format` to format code.
-- **Test execution**: We use `pytest` for all unit and integration tests. The test suite is automatically executed on a pre-push hook:
+- **Test execution**: We use `pytest` for all unit and integration tests. The test suite is automatically executed on a pre-push hook (install it once with `pre-commit install --hook-type pre-push`):
   ```bash
-  pytest -v
+  uv run pytest -k "not docker"
   ```
+
+### CI
+
+Every pull request automatically runs the following checks on GitHub Actions (see `.github/workflows/release.yml` → `test` job):
+
+- `ruff check .` — linting
+- `ruff format --check .` — formatting
+- `npm ci && npm run compile` inside `packages/vscode-extension` — TypeScript type check (Node 20)
+- `uv run pytest -v` — full test suite
+
+Extension contributors need **Node 20** installed locally to replicate the TypeScript check.
 
 ---
 
@@ -27,7 +38,7 @@ We enforce code quality standards before code can be committed:
 
 ### 1. Adding a Framework Pack
 
-A compliance framework pack maps controls to static check IDs (defined in Checkov, Semgrep, etc.) or Phase 2 detection agents.
+A compliance framework pack maps controls to static check IDs (defined in Checkov, Semgrep, etc.) or detection agents.
 
 1. **Scaffold the YAML Pack**: Create `packs/<framework-id>/controls.yaml` with a `crosswalk: nist-800-53` reference, and a list of controls that map to NIST controls:
    ```yaml
@@ -46,7 +57,7 @@ A compliance framework pack maps controls to static check IDs (defined in Checko
 Custom rules extend detection coverage for patterns engines like Checkov cannot inspect directly.
 
 1. **Author the Rule**: Add the rule YAML file to the `rules/` directory (e.g. `rules/my-new-rule.yaml`).
-2. **Map the Rule**: Associate the rule ID with the correct NIST SP 800-53 control in [nist-800-53.yaml](packs/nist-800-53/controls.yaml).
+2. **Map the Rule**: Associate the rule ID with the correct NIST SP 800-53 control in [controls.yaml](packs/nist-800-53/controls.yaml).
 3. **Write Tests**: Add a rule test case and verification assertions in [test_rules.py](tests/test_rules.py).
 
 ---
@@ -65,4 +76,4 @@ Release notes are generated from Conventional Commit messages with `python-seman
 - `fix:` corrects user-visible behavior and appears under fixes.
 - `docs:`, `test:`, `refactor:`, and `chore:` are useful for history but usually do not trigger a release by themselves.
 
-The release workflow runs on pushes to `main`, updates `CHANGELOG.md`, bumps `packages/action/pyproject.toml` / `packages/action/src/audit_packs_action/__init__.py`, creates a GitHub release, and automatically builds and publishes all 5 packages to PyPI. Before merging, verify PR titles and commit messages describe the change clearly enough to become release notes.
+The release workflow runs on pushes to `main`, updates `CHANGELOG.md`, bumps the version in all five package `pyproject.toml` files (`packages/action`, `packages/core`, `packages/mapping`, `packages/evidence`, `packages/ai`) plus `packages/action/src/audit_packs_action/__init__.py`, force-updates the floating `v0` tag, creates a GitHub release, and automatically builds and publishes all 5 packages to PyPI. Before merging, verify PR titles and commit messages describe the change clearly enough to become release notes.

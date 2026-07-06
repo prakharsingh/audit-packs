@@ -10,7 +10,7 @@ This document walks you through integrating the compliance engine into your CI p
 
 Before running `audit-packs`, make sure you have the following installed on your system or runner:
 
-1. **Python 3.11+**
+1. **Python 3.11.4+**
 2. **Git**
 3. **OSS Scanners** (on your system `PATH`):
    - **Checkov** (`pip install checkov`)
@@ -161,7 +161,7 @@ Catch compliance errors inline as you edit your code:
    ```
 4. Package into a `.vsix` installer:
    ```bash
-   npx vsce package
+   npx @vscode/vsce package
    ```
 5. Install the generated `.vsix` in VS Code (`Extensions` -> `Install from VSIX...`).
 
