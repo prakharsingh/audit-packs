@@ -7,7 +7,7 @@
   <img src="cover.jpg" alt="Audit-Packs Banner" width="100%" />
 </p>
 
-> An evidence-first Compliance Intelligence Engine that transforms security scanner findings into standardized, evidence-backed compliance artifacts — inline PR comments, OSCAL, SARIF, and coverage reports.
+> An evidence-first Compliance Intelligence Engine that transforms security scanner findings into standardized, evidence-backed compliance artifacts — an evidence-backed PR summary comment, OSCAL, SARIF, and coverage reports.
 
 Detection is delegated entirely to best-in-class OSS engines (Checkov, Semgrep, CodeQL, Trivy, and more). The core engine is scanner-agnostic: any tool that emits SARIF can feed it. What audit-packs adds is the **normalization → compliance mapping → evidence generation → output** layer: reviewers see not just "S3 bucket unencrypted" but:
 
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write   # required to post inline review comments
+      pull-requests: write   # required to post the PR summary comment
 
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +65,7 @@ jobs:
           fail-on: high
 ```
 
-The action posts inline review comments on changed lines only, writes an OSCAL assessment-results JSON, a control coverage matrix, and an aggregate SARIF file, then exits non-zero if any finding meets or exceeds `fail-on`.
+The action posts an evidence-backed PR summary comment (diff-filtered, updated in place on re-runs), writes an OSCAL assessment-results JSON, a control coverage matrix, and an aggregate SARIF file, then exits non-zero if any finding meets or exceeds `fail-on`.
 
 ---
 
@@ -159,22 +159,22 @@ no off switch.
 
 ## Outputs in depth
 
-### Inline PR comments
+### PR summary comment
 
-For every finding on a changed line, the action posts a review comment:
+The action posts **one** PR summary comment per run, identified by a hidden marker so re-runs update it in place rather than appending a new comment (`upsert_summary_comment`, `report.py:430`). The comment lists every finding that touches a changed line — diff-filtered so unchanged-line findings are silently dropped — with per-finding framework/control tags, confidence score, and evidence:
 
-> **Compliance control touched: `nist-800-53` / SC-13 — Cryptographic Protection**
+> **audit-packs compliance report**
 >
-> - Severity: `high`
-> - Engine: `checkov` (`CKV_AWS_19`)
-> - Finding: Ensure S3 bucket has encryption enabled
+> | Severity | Control | Engine | Finding | Confidence |
+> |---|---|---|---|---|
+> | `high` | `nist-800-53` / SC-13 — Cryptographic Protection | `checkov` (`CKV_AWS_19`) | Ensure S3 bucket has encryption enabled | 0.92 |
 >
-> Evidence:
+> **Evidence**
 > ```
 > server_side_encryption_configuration is not set
 > ```
 
-Comments are **diff-filtered**: only findings on lines added or modified in the PR are posted. Findings on unchanged lines are silently dropped.
+Because the comment is updated in place, reviewers always see the current state of the scan — no stale comment threads accumulate across pushes.
 
 ### OSCAL assessment-results
 
@@ -504,7 +504,7 @@ packages/
   action/src/audit_packs_action/        # depends on: core, mapping, evidence, ai — top-level entrypoint
     cli.py         # analyze() (diff path) + assess() (full path) + main()
     engines.py     # CheckovEngine, SemgrepEngine, CodeQLEngine (async + sync fallback)
-    report.py      # build_comments(), post_review(), build_coverage_matrix(), build_sarif()
+    report.py      # build_summary_comment(), upsert_summary_comment(), build_coverage_matrix(), build_sarif(), post_slack_message(), create_jira_issue(), write_job_summary()
 
 packs/                                  # Framework YAML packs (data only — no detection logic)
   nist-800-53/controls.yaml             # canonical: (engine, check_id) → control

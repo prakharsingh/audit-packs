@@ -27,7 +27,7 @@ Welcome. This guide takes you from zero to a running test suite and a clear ment
 3. Filters findings to only the lines that changed in the PR.
 4. Maps each surviving finding to a compliance control (e.g. `CKV_AWS_19` → NIST SC-13 "Cryptographic Protection").
 5. Optionally adjudicates findings through a multi-model AI ensemble to reduce false positives.
-6. Posts inline PR review comments that name the failing control, not just the scanner rule.
+6. Upserts a single PR summary comment that names the failing controls, not just the scanner rules.
 7. Exits with code 1 if any finding meets or exceeds the configured severity gate.
 
 In full-scan mode it also emits an OSCAL `assessment-results` JSON, a Markdown/HTML coverage matrix, and an aggregate SARIF file for GitHub code scanning.
@@ -147,8 +147,8 @@ engines + agents
     → map_findings()            [packs.py — (engine, check_id) → control]
     → adjudicate()              [adjudicate.py — AI ensemble, if enabled]
     → apply_confidence_gate()   [confidence.py]
-    → build_comments()          [report.py]
-    → post_review()             [report.py — GitHub API]
+    → build_summary_comment()   [report.py]
+    → upsert_summary_comment()  [report.py — GitHub issue-comments API]
     → gate_failed()             [report.py — exit 1 if gate trips]
 ```
 
@@ -278,7 +278,7 @@ Network and subprocess I/O are confined to exactly five modules:
 | `engines.py` | Spawns Checkov/Semgrep/CodeQL subprocesses; calls `git diff` |
 | `evidence.py` | GitHub PR context API |
 | `adjudicate.py` | LLM provider HTTP APIs |
-| `report.py` | GitHub review API |
+| `report.py` | GitHub issue-comments API + Slack webhook + Jira REST |
 | `cli.py` | Spawns `git diff` (diff scanning); `urllib.request.urlopen` for pack install |
 
 Every other module — `normalize`, `diff`, `packs`, `dataflow`, `confidence`, `coverage`, `oscal` — is pure Python. You can test them without any network access, installed tools, or API keys.
@@ -486,7 +486,7 @@ These rules exist to keep the project maintainable and the test suite fast. Plea
 
 **Detection agents also emit SARIF.** The framework agents in `agents.py` implement `DetectionAgent.detect() → SARIF dict`. They follow the same contract as the scanner engines. This is enforced by the `DetectionAgent` ABC.
 
-**Diff-filtered only on the diff path.** The severity gate and inline PR comments cover only lines added or changed in the PR. Full-scan findings do not trigger the gate and are not posted as inline comments.
+**Diff-filtered only on the diff path.** The severity gate and the PR summary comment cover only lines added or changed in the PR. Full-scan findings do not trigger the gate and are not included in the summary comment.
 
 **I/O is confined.** The five I/O modules listed in the [module boundaries](#module-boundaries-and-io) section are the only places that make network calls or spawn subprocesses. Keep it that way.
 

@@ -201,7 +201,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # Required for inline PR reviews
+      pull-requests: write # Required to post the PR summary comment
     steps:
       - uses: actions/checkout@v4
         with:

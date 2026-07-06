@@ -10,7 +10,7 @@
   <img src="https://raw.githubusercontent.com/prakharsingh/audit-packs/main/cover.jpg" alt="Audit-Packs Banner" width="100%" />
 </p>
 
-An evidence-first **Compliance Intelligence Engine** that transforms security scanner findings into standardized, evidence-backed compliance artifacts (inline PR comments, OSCAL assessment results, SARIF, and control coverage reports).
+An evidence-first **Compliance Intelligence Engine** that transforms security scanner findings into standardized, evidence-backed compliance artifacts (a PR summary comment, OSCAL assessment results, SARIF, and control coverage reports).
 
 ---
 
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # Required to post inline review comments
+      pull-requests: write # Required to post the PR summary comment
 
     steps:
       - uses: actions/checkout@v4
@@ -128,7 +128,7 @@ Compliance frameworks are defined as declarative YAML packs. The following packs
 ---
 
 ## 📤 Output Artifacts
-*   **Inline PR Comments:** Posts targeted comments containing control mappings and cryptographic/configuration evidence on changed lines of a PR.
+*   **PR Summary Comment:** Posts one updatable summary comment containing control mappings and evidence for all diff-filtered findings in the PR.
 *   **OSCAL Assessment Results:** Machine-readable `oscal.json` compliant with NIST SP 800-53 GRC tooling workflows.
 *   **Coverage Reports:** Beautiful `coverage.md` and `coverage.html` containing an audit-ready compliance matrix.
 *   **Aggregated SARIF:** A combined `audit-packs.sarif` file containing all scanner findings mapped to controls.
