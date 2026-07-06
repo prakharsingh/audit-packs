@@ -121,6 +121,28 @@ def test_soc2_001_triggers_on_top_level_scripts():
     assert "SOC2-001" in rule_ids
 
 
+def test_soc2_001_no_false_positive_on_src_infra():
+    """SOC2-001 should NOT flag files buried under src/infra/ (app-code tree, not deployment)."""
+    from audit_packs_evidence.agents import SOC2Agent
+
+    agent = SOC2Agent()
+    sarif = agent.detect(
+        {"packages/scraper/src/infra/config.py": "DB_HOST = 'localhost'\n"}
+    )
+    rule_ids = [r["ruleId"] for r in sarif["runs"][0]["results"]]
+    assert "SOC2-001" not in rule_ids
+
+
+def test_soc2_001_triggers_on_top_level_infra():
+    """SOC2-001 still triggers for infra/ at repo root (infrastructure-as-code)."""
+    from audit_packs_evidence.agents import SOC2Agent
+
+    agent = SOC2Agent()
+    sarif = agent.detect({"infra/deploy.sh": "terraform apply\n"})
+    rule_ids = [r["ruleId"] for r in sarif["runs"][0]["results"]]
+    assert "SOC2-001" in rule_ids
+
+
 # ---------------------------------------------------------------------------
 # DataFlowAgent cartesian explosion cap
 # ---------------------------------------------------------------------------

@@ -368,13 +368,15 @@ class SOC2Agent(DetectionAgent):
             path_parts = set(file_path.lower().replace("\\", "/").split("/"))
             _deploy_segments = {"deploy", "release", "infra", "ci"}
             _deploy_exts = (".sh", ".py", ".json", ".yaml", ".yml")
-            # "scripts" is too broad on its own — src/scripts/ is application
-            # code, not a deployment artifact.  Only treat it as a deploy
-            # signal when it is NOT buried under a src/ directory.
-            has_scripts = "scripts" in path_parts and "src" not in path_parts
-            is_deploy_file = (
-                bool(path_parts & _deploy_segments) or has_scripts
-            ) and any(file_path.endswith(ext) for ext in _deploy_exts)
+            # Files under a src/ directory are application code, not deployment
+            # artifacts, regardless of which segment matched (scripts, deploy,
+            # infra, ci, release).  Only fire SOC2-001 when the deploy-signal
+            # segment sits outside any src/ tree.
+            under_src = "src" in path_parts
+            segment_hit = bool(path_parts & _deploy_segments) or "scripts" in path_parts
+            is_deploy_file = (segment_hit and not under_src) and any(
+                file_path.endswith(ext) for ext in _deploy_exts
+            )
             if is_deploy_file:
                 has_approval = any(
                     re.search(
