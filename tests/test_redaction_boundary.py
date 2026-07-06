@@ -65,15 +65,17 @@ def test_boundary_fully_masks_gitleaks():
 
 
 def test_sinks_receive_preredacted_text_and_do_not_mask_again():
-    # build_comments must render evidence verbatim (already redacted upstream)
-    from audit_packs_action.report import build_comments
+    # build_summary_comment must render evidence verbatim (already redacted
+    # upstream) — the sink never sees or re-masks the raw secret.
+    from audit_packs_action.report import build_summary_comment
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
 
     scored = redact_scored_findings(
         [_scored("semgrep", 'key = "AKIAIOSFODNN7EXAMPLE"')]
     )
-    comments = build_comments(scored)
-    assert "AKIAIOSFODNN7EXAMPLE" not in comments[0]["body"]
-    assert "fingerprint" in comments[0]["body"]
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "AKIAIOSFODNN7EXAMPLE" not in summary
+    assert "fingerprint" in summary
 
 
 def test_boundary_redacts_message_containing_secret():

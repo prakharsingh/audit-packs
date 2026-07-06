@@ -70,19 +70,6 @@ def _finding_body(sf) -> str:
     )
 
 
-def build_comments(scored_findings: list) -> list[dict]:
-    """Build PR review comments for surfaced ScoredFindings."""
-    comments = []
-    for sf in scored_findings:
-        if not sf.surfaced:
-            continue
-        f = sf.result.control_finding.finding
-        comments.append(
-            {"path": f.file, "line": f.line, "side": "RIGHT", "body": _finding_body(sf)}
-        )
-    return comments
-
-
 def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> str:
     """Build the single updatable PR summary comment for this run.
 

@@ -51,11 +51,12 @@ def test_poisoned_model_config_defanged():
 def test_planted_secrets_never_reach_rendered_output():
     from audit_packs_core.models import AdjudicationResult, ControlFinding, Finding
     from audit_packs_ai.confidence import (
+        DEFAULT_WEIGHTS,
         ScoreComponents,
         ScoredFinding,
         redact_scored_findings,
     )
-    from audit_packs_action.report import build_comments
+    from audit_packs_action.report import build_summary_comment
 
     evidence = 'AWS_KEY = "AKIAIOSFODNN7EXAMPLE"'
     f = Finding(
@@ -76,8 +77,10 @@ def test_planted_secrets_never_reach_rendered_output():
     result = AdjudicationResult(cf, 1.0, "", "", 1.0, 1.0, "")
     sf = ScoredFinding(result, ScoreComponents(1, 1, 1, 0.8, 0.8, 0.5), 0.9, True, "")
 
-    comments = build_comments(redact_scored_findings([sf]))
-    assert "AKIAIOSFODNN7EXAMPLE" not in comments[0]["body"]
+    summary = build_summary_comment(
+        redact_scored_findings([sf]), threshold=0.70, weights=DEFAULT_WEIGHTS
+    )
+    assert "AKIAIOSFODNN7EXAMPLE" not in summary
 
 
 def test_injection_payload_is_fenced_for_adjudication():
