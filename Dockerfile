@@ -38,4 +38,6 @@ RUN pip install --no-cache-dir \
     && pip install --no-cache-dir packages/action
 
 ENV PACKS_DIR=/app/packs RULES_PATH=/app/rules
-ENTRYPOINT ["python", "-m", "audit_packs_action.cli"]
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+ENTRYPOINT ["/entrypoint.sh"]
