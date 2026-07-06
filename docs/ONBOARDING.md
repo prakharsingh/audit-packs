@@ -321,15 +321,17 @@ crosswalk: nist-800-53
 controls:
   - id: MF-1.1
     title: Encryption at rest
-    maps_to: SC-13
+    maps_to: [SC-13]
 
   - id: MF-1.2
     title: Transmission security
-    maps_to: SC-8
+    maps_to: [SC-8]
 
   # Governance controls with no IaC-observable checks use assessment: manual
   - { id: MF-2.1, title: Policy review, assessment: manual }
 ```
+
+> **Note:** `maps_to` must be a list — a bare scalar string iterates character-by-character at runtime and maps to nothing (even though `pack validate` silently wraps scalars and passes).
 
 ### Step-by-step: add a crosswalk pack
 

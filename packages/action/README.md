@@ -103,7 +103,7 @@ jobs:
           fetch-depth: 0 # Required for diff-only scanning
 
       - name: Run Audit Packs compliance check
-        uses: prakharsingh/audit-packs@v1
+        uses: prakharsingh/audit-packs@v0
         with:
           frameworks: nist-800-53,soc2
           fail-on: high
