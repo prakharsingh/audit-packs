@@ -1637,9 +1637,20 @@ def _write_github_output(pairs: dict) -> None:
     path = os.environ.get("GITHUB_OUTPUT")
     if not path:
         return
-    with open(path, "a") as fh:
-        for k, v in pairs.items():
-            fh.write(f"{k}={v}\n")
+    try:
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "a") as fh:
+            for k, v in pairs.items():
+                fh.write(f"{k}={v}\n")
+    except OSError as exc:
+        import sys as _sys
+
+        print(
+            f"Warning: could not write GITHUB_OUTPUT to {path!r}: {exc}",
+            file=_sys.stderr,
+        )
 
 
 def _apply_allow_repo_config_flag(enabled: bool) -> None:
@@ -2047,8 +2058,13 @@ def main() -> int:
                     file=sys.stderr,
                 )
         else:
+            missing = []
+            if not pr_number:
+                missing.append("PR_NUMBER")
+            if not repo:
+                missing.append("GITHUB_REPOSITORY")
             print(
-                "PR_NUMBER not set; skipping posting PR review comment.",
+                f"{', '.join(missing)} not set; skipping PR summary comment.",
                 file=sys.stderr,
             )
         surfaced_cfs = [sf.result.control_finding for sf in scored if sf.surfaced]

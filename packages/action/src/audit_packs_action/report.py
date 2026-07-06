@@ -57,12 +57,15 @@ def _finding_body(sf) -> str:
         f"flow {round(comps.flow_confidence * 100)}%"
     )
 
+    ev = f.evidence or ""
+    # Use double-backtick delimiters if the evidence itself contains a backtick.
+    evidence_md = f"`` {ev} ``" if "`" in ev else f"`{ev}`"
     return (
         f"**[{cf.framework.upper()} / {cf.control_id} — {cf.control_title}]**  score: {score_pct}%\n"
         f"- Severity: `{f.severity}`  |  Engine: `{f.engine}` (`{f.check_id}`)\n"
         f"- Finding: {f.message}\n"
         f"- Score breakdown: {breakdown}\n"
-        f"Evidence: `{f.evidence}`\n"
+        f"Evidence: {evidence_md}\n"
         f"Rationale: {result.rationale}"
     )
 
@@ -83,8 +86,8 @@ def build_comments(scored_findings: list) -> list[dict]:
 def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> str:
     """Build the single updatable PR summary comment for this run.
 
-    The body is prefixed with AUDIT_PACKS_MARKER so upsert_summary_comment can
-    locate and overwrite a prior comment left by this action.
+    Returns clean Markdown without AUDIT_PACKS_MARKER — the marker is prepended
+    by upsert_summary_comment so callers (Slack, Jira) receive uncontaminated text.
     """
     from collections import defaultdict
 
@@ -94,7 +97,6 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
         by_framework[fw].append(sf)
 
     lines = [
-        AUDIT_PACKS_MARKER,
         "## Audit Packs Summary",
         "| Framework | Findings | Suppressed | Avg Score |",
         "|---|---|---|---|",
@@ -138,7 +140,8 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
         lines.append("### Findings")
         for sf in surfaced_findings:
             f = sf.result.control_finding.finding
-            lines.append(f"\n**`{f.file}:{f.line}`**")
+            loc = f"{f.file}:{f.line}" if f.line else f"{f.file}:(file)"
+            lines.append(f"\n**`{loc}`**")
             lines.append(_finding_body(sf))
 
     return "\n".join(lines)
@@ -421,13 +424,26 @@ def write_job_summary(content: str) -> None:
         )
 
 
+_GITHUB_COMMENT_LIMIT = 65000  # GitHub hard limit is 65536; leave a small buffer
+
+
 def upsert_summary_comment(body: str, *, repo: str, pr_number: str, token: str) -> None:
     """Create or update the audit-packs summary issue comment on a PR.
 
-    Searches for a prior comment containing AUDIT_PACKS_MARKER (following
-    pagination). If found, PATCHes it in place so subsequent runs edit the same
-    comment rather than stacking new ones. If not found, POSTs a new comment.
+    Prepends AUDIT_PACKS_MARKER to the body so subsequent runs can locate
+    and PATCH the same comment rather than stacking new ones.
     """
+    # Prepend the hidden marker here so callers (Slack, Jira) get clean text.
+    marked_body = AUDIT_PACKS_MARKER + "\n" + body
+    if len(marked_body) > _GITHUB_COMMENT_LIMIT:
+        truncation_notice = (
+            "\n\n*(comment truncated — see job summary for full output)*"
+        )
+        marked_body = (
+            marked_body[: _GITHUB_COMMENT_LIMIT - len(truncation_notice)]
+            + truncation_notice
+        )
+
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -440,30 +456,38 @@ def upsert_summary_comment(body: str, *, repo: str, pr_number: str, token: str) 
     while url and existing_id is None:
         resp = requests.get(url, headers=headers, timeout=30)
         resp.raise_for_status()
-        for comment in resp.json():
-            if AUDIT_PACKS_MARKER in comment.get("body", ""):
+        comments = resp.json()
+        if not isinstance(comments, list):
+            break
+        for comment in comments:
+            # .get("body") or "" guards against GitHub returning "body": null
+            # for minimized/deleted comments.
+            if AUDIT_PACKS_MARKER in (comment.get("body") or ""):
                 existing_id = comment["id"]
                 break
-        # Follow Link header for pagination
+        # Follow Link header for pagination (use find() to avoid ValueError)
         link = resp.headers.get("Link", "")
         url = None
         for part in link.split(","):
             part = part.strip()
             if 'rel="next"' in part:
-                url = part[part.index("<") + 1 : part.index(">")]
+                start = part.find("<")
+                end = part.find(">")
+                if start != -1 and end != -1:
+                    url = part[start + 1 : end]
                 break
 
     if existing_id:
         resp = requests.patch(
             f"{base}/issues/comments/{existing_id}",
-            json={"body": body},
+            json={"body": marked_body},
             headers=headers,
             timeout=30,
         )
     else:
         resp = requests.post(
             f"{base}/issues/{pr_number}/comments",
-            json={"body": body},
+            json={"body": marked_body},
             headers=headers,
             timeout=30,
         )
@@ -587,20 +611,12 @@ def create_jira_issue(
     headers = {"Accept": "application/json", "Content-Type": "application/json"}
 
     if surfaced:
+        # summary already contains a ### Findings section from build_summary_comment;
+        # don't loop over findings again to avoid duplicating every entry.
         description_text = (
             f"Compliance scan failed with {len(surfaced)} surfaced findings.\n\n"
-            f"{summary}\n\n"
-            "Failed Controls:\n"
+            f"{summary}\n"
         )
-        for sf in surfaced:
-            cf = sf.result.control_finding
-            f = cf.finding
-            description_text += (
-                f"- [{cf.framework.upper()} / {cf.control_id}] {cf.control_title} ({f.severity})\n"
-                f"  File: {f.file}:{f.line}\n"
-                f"  Message: {f.message}\n"
-                f"  Evidence: {f.evidence}\n\n"
-            )
         issue_summary = f"Compliance Audit Failure: {len(surfaced)} findings detected"
     else:
         description_text = (

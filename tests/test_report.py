@@ -268,19 +268,25 @@ def test_upsert_creates_when_no_existing_comment():
             "body text", repo="org/repo", pr_number="42", token="ghp_tok"
         )
 
+    mock_list.raise_for_status.assert_called_once()
     mock_post_call.assert_called_once()
     url = mock_post_call.call_args[0][0]
     assert url == "https://api.github.com/repos/org/repo/issues/42/comments"
-    assert mock_post_call.call_args[1]["json"]["body"] == "body text"
+    posted_body = mock_post_call.call_args[1]["json"]["body"]
+    assert posted_body.startswith(AUDIT_PACKS_MARKER)
+    assert "body text" in posted_body
     mock_post.raise_for_status.assert_called_once()
 
 
 def test_upsert_patches_existing_marked_comment():
-    """When a prior comment with the marker exists, PATCH it (no second POST)."""
+    """When a prior comment with the marker exists, PATCH it (no second POST).
+    Uses a two-element list so the marker check is meaningfully exercised.
+    """
     existing_id = 9999
     mock_list = MagicMock()
     mock_list.json.return_value = [
-        {"id": existing_id, "body": f"{AUDIT_PACKS_MARKER}\n## Audit Packs Summary"}
+        {"id": 1111, "body": "some unrelated comment"},
+        {"id": existing_id, "body": f"{AUDIT_PACKS_MARKER}\n## Audit Packs Summary"},
     ]
     mock_list.headers = {}
     mock_patch = MagicMock()
@@ -300,7 +306,9 @@ def test_upsert_patches_existing_marked_comment():
     mock_patch_call.assert_called_once()
     url = mock_patch_call.call_args[0][0]
     assert url == f"https://api.github.com/repos/org/repo/issues/comments/{existing_id}"
-    assert mock_patch_call.call_args[1]["json"]["body"] == "updated body"
+    patched_body = mock_patch_call.call_args[1]["json"]["body"]
+    assert patched_body.startswith(AUDIT_PACKS_MARKER)
+    assert "updated body" in patched_body
     mock_patch.raise_for_status.assert_called_once()
 
 
@@ -319,15 +327,84 @@ def test_upsert_propagates_http_error():
             upsert_summary_comment("body", repo="r/r", pr_number="1", token="t")
 
 
+def test_upsert_propagates_get_http_error():
+    """A GET failure (e.g. 401 expired token) propagates rather than being swallowed."""
+    mock_list = MagicMock()
+    mock_list.raise_for_status.side_effect = requests.HTTPError("401 Unauthorized")
+
+    with patch("audit_packs_action.report.requests.get", return_value=mock_list):
+        with pytest.raises(requests.HTTPError):
+            upsert_summary_comment("body", repo="r/r", pr_number="1", token="t")
+
+
+def test_upsert_skips_null_body_comments():
+    """Comments with body=null (GitHub returns None) don't crash the marker scan."""
+    mock_list = MagicMock()
+    mock_list.json.return_value = [
+        {"id": 1, "body": None},
+        {"id": 2, "body": f"{AUDIT_PACKS_MARKER}\n## Audit Packs Summary"},
+    ]
+    mock_list.headers = {}
+    mock_patch = MagicMock()
+
+    with (
+        patch("audit_packs_action.report.requests.get", return_value=mock_list),
+        patch("audit_packs_action.report.requests.post") as mock_post_call,
+        patch(
+            "audit_packs_action.report.requests.patch", return_value=mock_patch
+        ) as mock_patch_call,
+    ):
+        upsert_summary_comment("body", repo="r/r", pr_number="1", token="t")
+
+    mock_post_call.assert_not_called()
+    mock_patch_call.assert_called_once()
+    assert mock_patch_call.call_args[0][0].endswith("/issues/comments/2")
+
+
+def test_upsert_follows_pagination():
+    """Marker on page 2 is found via Link header and results in PATCH, not POST."""
+    existing_id = 7777
+    page1 = MagicMock()
+    page1.json.return_value = [{"id": 1, "body": "no marker here"}]
+    page1.headers = {"Link": '<https://api.github.com/page2>; rel="next"'}
+
+    page2 = MagicMock()
+    page2.json.return_value = [
+        {"id": existing_id, "body": f"{AUDIT_PACKS_MARKER}\n## Audit Packs Summary"}
+    ]
+    page2.headers = {}
+
+    pages = iter([page1, page2])
+    mock_patch = MagicMock()
+
+    with (
+        patch(
+            "audit_packs_action.report.requests.get",
+            side_effect=lambda *a, **kw: next(pages),
+        ),
+        patch("audit_packs_action.report.requests.post") as mock_post_call,
+        patch(
+            "audit_packs_action.report.requests.patch", return_value=mock_patch
+        ) as mock_patch_call,
+    ):
+        upsert_summary_comment("page2 body", repo="r/r", pr_number="1", token="t")
+
+    mock_post_call.assert_not_called()
+    mock_patch_call.assert_called_once()
+    assert mock_patch_call.call_args[0][0].endswith(f"/issues/comments/{existing_id}")
+
+
 # --- build_summary_comment marker + findings section ---
 
 
-def test_build_summary_comment_has_marker():
+def test_build_summary_comment_has_no_marker():
+    """The marker is prepended by upsert_summary_comment, not build_summary_comment."""
     from audit_packs_ai.confidence import DEFAULT_WEIGHTS
 
     scored = [_scored_finding()]
     summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
-    assert summary.startswith(AUDIT_PACKS_MARKER)
+    assert not summary.startswith(AUDIT_PACKS_MARKER)
+    assert summary.startswith("## Audit Packs Summary")
 
 
 def test_build_summary_comment_includes_finding_detail():
