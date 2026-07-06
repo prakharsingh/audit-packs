@@ -1,7 +1,7 @@
 # audit-packs
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.11.4%2B-blue.svg)](pyproject.toml)
 
 <p align="center">
   <img src="cover.jpg" alt="Audit-Packs Banner" width="100%" />
@@ -96,6 +96,10 @@ The action posts an evidence-backed PR summary comment (diff-filtered, updated i
 | `trivy-image` | `""` | Docker image reference for `trivy image` scan. Skipped when empty. Only used when `trivy-enabled` is `true`. |
 | `tfsec-enabled` | `true` | Enable tfsec Terraform security checks. |
 | `gitleaks-enabled` | `true` | Enable gitleaks secret detection. |
+| `allow-repo-config` | `false` | Trust repo-supplied configuration (ast-rules/, scanner plugins, audit-models.yaml base_url/api_key_env). The scanned repository is untrusted by default — only enable for repositories you fully control. |
+| `redact-engines` | `""` | Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines unless you also set allow-repo-config=false (the default). |
+| `github-token` | `${{ github.token }}` | GitHub token used to post inline PR review comments. Defaults to the workflow's automatic token. |
+| `pr-number` | `${{ github.event.pull_request.number }}` | Pull request number to comment on. Defaults to the number of the triggering pull_request event (empty on non-PR events). |
 
 ### Trusting repo-supplied configuration
 
@@ -141,7 +145,7 @@ Every trust decision (honored or ignored, with the reason) is printed in the
 run output and the GitHub job summary, so a compliance run documents exactly
 what repo-supplied content it obeyed.
 
-Evidence redaction is always on: gitleaks evidence is fully masked, and all
+Evidence redaction is always on (`core/redact.py`): gitleaks evidence is fully masked, and all
 other engines' evidence is scrubbed against built-in secret patterns before
 reaching any sink (PR comments, Slack, Jira, OSCAL, SARIF, console). There is
 no off switch.
@@ -369,14 +373,25 @@ You can also override individual roles without a config file using per-role inpu
 Edit `packs/org-policy/controls.yaml` to define internal controls and map them to NIST 800-53 controls:
 
 ```yaml
-id: org-policy
+framework: org-policy
+schema_version: '2'
 title: Acme Corp Security Policy
 crosswalk: nist-800-53
 
 controls:
-  - { id: ACME-ENC-1, title: All data stores must be encrypted at rest, maps_to: [SC-13, SC-28] }
-  - { id: ACME-NET-1, title: No public S3 buckets permitted,            maps_to: [SC-7] }
-  - { id: ACME-LOG-1, title: Enable audit logging for all services,     maps_to: [AU-2] }
+  - id: ACME-ENC-1
+    title: All data stores must be encrypted at rest
+    maps_to:
+      - SC-13
+      - SC-28
+  - id: ACME-NET-1
+    title: No public S3 buckets permitted
+    maps_to:
+      - SC-7
+  - id: ACME-LOG-1
+    title: Enable audit logging for all services
+    maps_to:
+      - AU-2
 ```
 
 Any check ID already mapped in `packs/nist-800-53/controls.yaml` is automatically surfaced under your org control ID with no other changes required.
@@ -413,7 +428,7 @@ If `codeql-sarif` is absent or the directory is empty, CodeQL findings are silen
 
 For complete setup and configuration details, see the [Setup & Integration Guide](docs/SETUP.md).
 
-**Prerequisites:** Python 3.11+, `git`, [`uv`](https://docs.astral.sh/uv/) (recommended for the workspace install)
+**Prerequisites:** Python 3.11.4+, `git`, [`uv`](https://docs.astral.sh/uv/) (recommended for the workspace install)
 
 ### Install (choose one)
 
@@ -462,6 +477,20 @@ audit-packs --frameworks nist-800-53,soc2 \
             --packs-dir ~/projects/audit-packs/packs
 ```
 
+### CLI reference
+
+For full CLI documentation see the [Setup & Integration Guide](docs/SETUP.md). Key commands:
+
+- `audit-packs --init` — interactive wizard that bootstraps your `audit-models.yaml` and workflow config.
+- `audit-packs pack init <id>` — scaffold a new framework pack directory.
+- `audit-packs pack validate <path>` — validate a pack's `controls.yaml` schema and crosswalk references.
+- `audit-packs pack test <path> --fixture <dir>` — run pack mappings against scan fixtures.
+- `audit-packs pack publish <path>` — package a pack as a distributable tarball.
+- `audit-packs pack install <source>` — install a pack from a URL, GitHub `owner/repo@version`, or local tarball.
+- `audit-packs --validate-policy` — syntax-check custom compliance pack YAMLs without running a scan.
+- `--slack-webhook <url>` — post a Slack notification when the severity gate trips.
+- `--jira-url / --jira-project / --jira-email / --jira-token` — create a Jira issue on gate failure.
+
 **Build the Docker action image:**
 
 ```bash
@@ -487,6 +516,8 @@ packages/
     diff.py        # parse_unified_diff() → {file: set[line]}
     normalize.py   # sarif_to_findings(); extract_rule_confidences()
     dataflow.py    # extract_data_flows() (Python / HCL / YAML), flow_confidence()
+    redact.py      # redact_evidence(), apply_engine_config() — single chokepoint before every output sink; always on, no off switch
+    trust.py       # TrustPolicy, repo_config_allowed() — trust gate for repo-supplied executable content
 
   mapping/src/audit_packs_mapping/      # depends on: core
     packs.py       # load_pack(), iter_controls(), map_findings() — control mapping + NIST crosswalk
@@ -495,7 +526,7 @@ packages/
 
   evidence/src/audit_packs_evidence/    # depends on: core
     evidence.py    # enrich(), fetch_pr_context() [GitHub API], evidence_confidence()
-    agents.py      # GDPRAgent, HIPAAAgent, SOC2Agent, FedRAMPAgent, OrgPolicyAgent, DataFlowAgent
+    agents.py      # GDPRAgent, HIPAAAgent, SOC2Agent, FedRAMPAgent, OrgPolicyAgent, DataFlowAgent, Nist80053Agent
 
   ai/src/audit_packs_ai/                # depends on: core, mapping; optional LLM SDKs via [ai] extra
     adjudicate.py  # AI ensemble (detector → verifier → adversarial → judge) [LLM HTTP]
@@ -503,8 +534,9 @@ packages/
 
   action/src/audit_packs_action/        # depends on: core, mapping, evidence, ai — top-level entrypoint
     cli.py         # analyze() (diff path) + assess() (full path) + main()
-    engines.py     # CheckovEngine, SemgrepEngine, CodeQLEngine (async + sync fallback)
+    engines.py     # CheckovEngine, SemgrepEngine, CodeQLEngine, ASTEngine, TrivyEngine, TfsecEngine, GitleaksEngine, DeclarativeEngine
     report.py      # build_summary_comment(), upsert_summary_comment(), build_coverage_matrix(), build_sarif(), post_slack_message(), create_jira_issue(), write_job_summary()
+    trust.py       # deprecated re-export shim → audit_packs_core.trust
 
 packs/                                  # Framework YAML packs (data only — no detection logic)
   nist-800-53/controls.yaml             # canonical: (engine, check_id) → control
