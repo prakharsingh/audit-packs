@@ -52,7 +52,7 @@ inputs:
     default: ""
 
   ast-rules:
-    description: "Path to Tree-sitter AST rule scripts directory (Phase 2 — reserved; ignored in Phase 1)."
+    description: "Path to custom AST rule modules (executed by the built-in AST engine)."
     default: "ast-rules"
 
   trivy-enabled:
