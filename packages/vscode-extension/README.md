@@ -59,9 +59,12 @@ Because this extension is published to the Open VSX Registry, if you are using M
     cd audit-packs/packages/vscode-extension
     npm install && npm run compile && npx vsce package
     ```
-2.  Install the compiled package:
+2.  Install the compiled package. The published Open VSX version tracks the
+    audit-packs repository release tags, while a local build produces
+    `audit-packs-vscode-<package.json version>.vsix` (substitute the version
+    printed by the `vsce package` step above):
     ```bash
-    code --install-extension audit-packs-vscode-0.1.0.vsix
+    code --install-extension audit-packs-vscode-<version>.vsix
     ```
 
 ---

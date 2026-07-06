@@ -27,3 +27,11 @@ repos:
         pass_filenames: false
         always_run: true
         stages: [pre-push]
+      - id: extension-changelog-nudge
+        name: extension changelog nudge
+        entry: scripts/check_extension_changelog.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+        verbose: true
