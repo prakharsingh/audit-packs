@@ -16,6 +16,7 @@ graph TD
     trust[trust.py]:::core
     adjudicate[adjudicate.py]:::core
     confidence[confidence.py]:::core
+    baseline[baseline.py]:::core
     dataflow[dataflow.py]:::core
     diff[diff.py]:::core
     models[(models.py — Core Models)]:::model
@@ -31,6 +32,7 @@ graph TD
     adjudicate --> models
     adjudicate --> trust
     agents --> dataflow
+    baseline --> models
     cli --> adjudicate
     cli --> agents
     cli --> confidence
@@ -67,6 +69,7 @@ graph TD
 | **trust** | [packages/action/src/audit_packs_action/trust.py](../packages/action/src/audit_packs_action/trust.py) | Deprecated location — trust logic lives in audit_packs_core.trust. |
 | **adjudicate** | [packages/ai/src/audit_packs_ai/adjudicate.py](../packages/ai/src/audit_packs_ai/adjudicate.py) | AI ensemble adjudication for compliance findings. |
 | **confidence** | [packages/ai/src/audit_packs_ai/confidence.py](../packages/ai/src/audit_packs_ai/confidence.py) | *No description* |
+| **baseline** | [packages/core/src/audit_packs_core/baseline.py](../packages/core/src/audit_packs_core/baseline.py) | Fingerprint and baseline suppression for audit-packs. |
 | **dataflow** | [packages/core/src/audit_packs_core/dataflow.py](../packages/core/src/audit_packs_core/dataflow.py) | *No description* |
 | **diff** | [packages/core/src/audit_packs_core/diff.py](../packages/core/src/audit_packs_core/diff.py) | *No description* |
 | **models** | [packages/core/src/audit_packs_core/models.py](../packages/core/src/audit_packs_core/models.py) | *No description* |
@@ -249,6 +252,62 @@ Returns AdjudicationResult with float confidence scores.*
 | `control_severity_score` | L133 |  | — |
 
 **Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
+
+---
+
+### audit_packs_core.baseline
+**Path:** `packages/core/src/audit_packs_core/baseline.py`
+*Fingerprint and baseline suppression for audit-packs.
+
+A "baseline" is a snapshot of known findings that teams accept as pre-existing
+debt.  When a new scan runs, findings whose fingerprints appear in the baseline
+are suppressed, letting the team focus on *new* regressions.
+
+Fingerprinting strategy
+-----------------------
+Primary fingerprint (used when ``finding.evidence`` is non-empty):
+
+    sha256(engine|check_id|file|normalize(evidence))
+
+The primary fingerprint is **stable across line drift** — if a developer adds
+blank lines above a finding, the fingerprint does not change, so the baseline
+entry stays valid.
+
+Fallback fingerprint (used when evidence is empty or blank):
+
+    sha256(engine|check_id|file|str(line))
+
+The fallback encodes the line number because, without evidence, the line is the
+only signal that distinguishes two different occurrences of the same rule in the
+same file.
+
+Collision note
+--------------
+Two distinct findings in the same file with identical evidence will receive the
+same primary fingerprint.  This is documented intentional behaviour — callers
+should treat such findings as one logical issue for baseline purposes.*
+
+#### Classes
+| Class | Line | Inherits | Methods |
+|---|---|---|---|
+| `BaselineEntry` | L91 | — | — |
+| `Baseline` | L109 | — | — |
+
+#### Functions
+| Function | Line | Async | Description |
+|---|---|---|---|
+| `normalize_evidence` | L50 |  | Strip standalone integers, then collapse whitespace. |
+| `fingerprint` | L66 |  | Return a 64-character hex SHA-256 fingerprint for *finding*. |
+| `_entry_to_dict` | L124 |  | — |
+| `_entry_from_dict` | L137 |  | — |
+| `_baseline_to_dict` | L150 |  | — |
+| `_baseline_from_dict` | L160 |  | — |
+| `load` | L175 |  | Read a baseline JSON file and return a :class:`Baseline`. |
+| `save` | L193 |  | Write *baseline* to *path* atomically (tmp → rename). |
+| `match` | L209 |  | Return ``True`` if *finding*'s fingerprint appears in *baseline*. |
+| `stale_entries` | L215 |  | Return entries in *baseline* that have no matching current finding. |
+
+**Internal imports:** `audit_packs_core.models`
 
 ---
 
