@@ -302,3 +302,20 @@ def test_multiple_stale_entries_all_listed():
     assert "main.tf" in summary
     assert "vpc.tf" in summary
     assert "Baseline entries resolved (2)" in summary
+
+
+def test_count_line_shows_new_format_when_baseline_provided_no_baselined():
+    """Count summary uses 'new' format whenever baseline is provided, even when
+    zero findings are baselined (e.g. all findings are genuinely new)."""
+    # All findings are surfaced (new), none are baselined
+    scored = [
+        _scored_finding(surfaced=True, baselined=False),
+    ]
+    baseline = _make_baseline()  # empty entries
+    summary = build_summary_comment(
+        scored, threshold=0.70, weights=DEFAULT_WEIGHTS, baseline=baseline
+    )
+    # Should use the "new" format, not "surfaced"
+    assert "new" in summary
+    assert "surfaced" not in summary
+    assert "baselined (pre-existing)" in summary

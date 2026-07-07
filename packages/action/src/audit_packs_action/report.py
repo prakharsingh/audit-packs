@@ -131,7 +131,7 @@ def build_summary_comment(
 
     lines.append("")
     total_baselined = len(baselined_findings)
-    if baseline is not None and total_baselined:
+    if baseline is not None:
         lines.append(
             f"Total: {total_new} new, {total_baselined} baselined (pre-existing), "
             f"{total_suppressed} suppressed (FP). "
