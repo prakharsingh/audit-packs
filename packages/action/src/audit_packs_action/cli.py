@@ -1682,6 +1682,167 @@ def handle_pack_subcommand(args_list: list[str]) -> int:
     return 0
 
 
+def _finding_to_entry(f):
+    """Convert a Finding to a BaselineEntry for baseline serialisation."""
+    from audit_packs_core.baseline import BaselineEntry
+
+    fp = _fp(f)
+    method = "primary" if f.evidence and f.evidence.strip() else "fallback"
+    return BaselineEntry(
+        fingerprint=fp,
+        engine=f.engine,
+        check_id=f.check_id,
+        file=f.file,
+        line=f.line,
+        severity=f.severity,
+        message=f.message,
+        fingerprint_method=method,
+    )
+
+
+def _handle_baseline_subcommand(argv: list[str]) -> int:
+    """Snapshot current workspace findings into a baseline file.
+
+    Runs a full workspace scan (no diff-filter, no LLM adjudication) and writes
+    every unique finding to a JSON baseline file that can later be passed to
+    ``--baseline-file`` to suppress pre-existing debt from the severity gate.
+
+    Example::
+
+        audit-packs baseline --frameworks nist-800-53,soc2 --output .audit-baseline.json
+    """
+    import argparse
+    import pathlib
+    from datetime import datetime, timezone
+    from audit_packs_core.baseline import (
+        Baseline,
+        save as save_baseline,
+    )
+    from audit_packs_ai.adjudicate import AdjudicationMode as _AdjMode
+
+    parser = argparse.ArgumentParser(
+        prog="audit-packs baseline",
+        description="Snapshot current findings into a baseline file for future suppression.",
+    )
+    parser.add_argument(
+        "--frameworks",
+        default=os.environ.get("FRAMEWORKS", "nist-800-53"),
+        help="Comma-separated framework IDs to evaluate (default: nist-800-53)",
+    )
+    parser.add_argument(
+        "--output",
+        default=os.environ.get("BASELINE_FILE", ".audit-baseline.json"),
+        help="Output path for the baseline JSON file (default: .audit-baseline.json)",
+    )
+    parser.add_argument(
+        "--packs-dir",
+        default=os.environ.get("PACKS_DIR", "packs"),
+        help="Path to packs directory",
+    )
+    parser.add_argument(
+        "--workspace",
+        default=os.environ.get("GITHUB_WORKSPACE", "."),
+        help="Workspace root to scan",
+    )
+    parser.add_argument(
+        "--rules-path",
+        default=os.environ.get("RULES_PATH", ""),
+        help="Directory containing semgrep rules",
+    )
+    parser.add_argument(
+        "--codeql-sarif",
+        default=os.environ.get("CODEQL_SARIF_DIR", ""),
+        help="Path to directory containing CodeQL SARIF outputs",
+    )
+
+    args = parser.parse_args(argv)
+    workspace = str(pathlib.Path(args.workspace).resolve())
+
+    # Resolve packs_dir (mirrors main() resolution logic)
+    packs_dir = args.packs_dir
+    if not packs_dir or not os.path.exists(packs_dir):
+        candidate = os.path.join(workspace, "packs")
+        if os.path.exists(candidate):
+            packs_dir = candidate
+        else:
+            docker_path = "/app/packs"
+            packs_dir = docker_path if os.path.exists(docker_path) else workspace
+
+    # Resolve rules_path (mirrors main() resolution logic)
+    rules_path = args.rules_path
+    if not rules_path or not os.path.exists(rules_path):
+        candidate = os.path.join(workspace, "rules")
+        if os.path.exists(candidate):
+            rules_path = candidate
+        else:
+            pkg_rules = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "rules"
+            )
+            if os.path.exists(pkg_rules):
+                rules_path = pkg_rules
+            else:
+                docker_rules = "/app/rules"
+                rules_path = docker_rules if os.path.exists(docker_rules) else ""
+
+    try:
+        frameworks = normalize_frameworks(args.frameworks)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    output_path = pathlib.Path(args.output)
+
+    print(
+        f"[audit-packs baseline] scanning {workspace} for {','.join(frameworks)}…",
+        flush=True,
+    )
+
+    # Run full assess (no diff-filter, no LLM, no adjudication)
+    try:
+        control_statuses = assess(
+            workspace,
+            packs_dir,
+            rules_path,
+            frameworks,
+            adj_mode=_AdjMode.OFF,
+            codeql_sarif_dir=args.codeql_sarif,
+        )
+    except Exception as exc:
+        print(f"[audit-packs baseline] ERROR during scan: {exc}", file=sys.stderr)
+        return 1
+
+    # Collect all unique findings (by fingerprint) across all control statuses
+    seen: set[str] = set()
+    entries = []
+    for cs in control_statuses:
+        for cf in cs.findings:
+            entry = _finding_to_entry(cf.finding)
+            if entry.fingerprint not in seen:
+                seen.add(entry.fingerprint)
+                entries.append(entry)
+
+    from importlib.metadata import version as pkg_version
+
+    try:
+        tool_version = pkg_version("audit-packs-action")
+    except Exception:
+        tool_version = "unknown"
+
+    baseline = Baseline(
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        frameworks=frameworks,
+        tool_version=tool_version,
+        entries=entries,
+    )
+
+    save_baseline(baseline, output_path)
+    print(
+        f"[audit-packs baseline] wrote {len(entries)} entries to {output_path}",
+        flush=True,
+    )
+    return 0
+
+
 def _write_github_output(pairs: dict) -> None:
     """Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs."""
     path = os.environ.get("GITHUB_OUTPUT")
@@ -1714,6 +1875,8 @@ def main() -> int:
 
     if len(sys.argv) > 1 and sys.argv[1] == "pack":
         return handle_pack_subcommand(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "baseline":
+        return _handle_baseline_subcommand(sys.argv[2:])
     import json as _json
     import argparse
     from audit_packs_ai.adjudicate import load_model_config, AdjudicationMode

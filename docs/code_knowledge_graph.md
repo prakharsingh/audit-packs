@@ -129,9 +129,11 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 | `_safe_framework` | L1483 |  | Validate a framework identifier from a pack's controls.yaml. |
 | `pack_install` | L1499 |  | — |
 | `handle_pack_subcommand` | L1616 |  | — |
-| `_write_github_output` | L1685 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `_apply_allow_repo_config_flag` | L1706 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
-| `main` | L1712 |  | — |
+| `_finding_to_entry` | L1685 |  | Convert a Finding to a BaselineEntry for baseline serialisation. |
+| `_handle_baseline_subcommand` | L1703 |  | Snapshot current workspace findings into a baseline file. |
+| `_write_github_output` | L1846 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L1867 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L1873 |  | — |
 
 **Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.baseline`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
