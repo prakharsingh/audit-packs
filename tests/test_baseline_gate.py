@@ -25,7 +25,11 @@ from audit_packs_ai.confidence import (
     ScoreComponents,
     ScoredFinding,
 )
-from audit_packs_action.cli import _exceeds_gate_severity
+from audit_packs_action.cli import (
+    _exceeds_gate_severity,
+    _filter_diff_gate,
+    _filter_full_gate,
+)
 from audit_packs_action.report import gate_failed
 
 
@@ -166,7 +170,7 @@ def test_diff_path_baselined_finding_excused():
     baseline = _baseline_from_findings(f)
     baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
 
-    # Simulate the marking done in cli.py diff path
+    # Replicate the baseline-marking step performed by cli.main() on the diff path
     sf = _scored(cf, surfaced=True)
     fp = fingerprint(f)
     if fp in baseline_fps:
@@ -179,19 +183,9 @@ def test_diff_path_baselined_finding_excused():
     assert sf.baselined is True
     assert sf.baseline_reason.startswith("matched baseline fingerprint")
 
-    # Simulate surfaced_cfs filter (no safety valve → exclude all baselined)
+    # Exercise the REAL cli filter — if cli.py's condition changes this test fails
     baseline_gate_severity = ""
-    surfaced_cfs = [
-        s.result.control_finding
-        for s in [sf]
-        if s.surfaced
-        and (
-            not s.baselined
-            or _exceeds_gate_severity(
-                s.result.control_finding.finding.severity, baseline_gate_severity
-            )
-        )
-    ]
+    surfaced_cfs = _filter_diff_gate([sf], baseline_gate_severity)
 
     # Gate should not trip because the baselined finding was excluded
     assert gate_failed(surfaced_cfs, "high") is False
@@ -222,17 +216,7 @@ def test_diff_path_unmatched_finding_still_gates():
     assert sf.baselined is False
 
     baseline_gate_severity = ""
-    surfaced_cfs = [
-        s.result.control_finding
-        for s in [sf]
-        if s.surfaced
-        and (
-            not s.baselined
-            or _exceeds_gate_severity(
-                s.result.control_finding.finding.severity, baseline_gate_severity
-            )
-        )
-    ]
+    surfaced_cfs = _filter_diff_gate([sf], baseline_gate_severity)
 
     # Gate should trip for high severity with fail_on=high
     assert gate_failed(surfaced_cfs, "high") is True
@@ -261,17 +245,7 @@ def test_safety_valve_critical_finding_still_gates():
 
     # Safety valve at critical — critical should still gate
     baseline_gate_severity = "critical"
-    surfaced_cfs = [
-        s.result.control_finding
-        for s in [sf]
-        if s.surfaced
-        and (
-            not s.baselined
-            or _exceeds_gate_severity(
-                s.result.control_finding.finding.severity, baseline_gate_severity
-            )
-        )
-    ]
+    surfaced_cfs = _filter_diff_gate([sf], baseline_gate_severity)
 
     assert gate_failed(surfaced_cfs, "high") is True
 
@@ -299,17 +273,7 @@ def test_safety_valve_high_excused_when_gate_is_critical():
 
     # Safety valve at critical — high is below that, so it should be excused
     baseline_gate_severity = "critical"
-    surfaced_cfs = [
-        s.result.control_finding
-        for s in [sf]
-        if s.surfaced
-        and (
-            not s.baselined
-            or _exceeds_gate_severity(
-                s.result.control_finding.finding.severity, baseline_gate_severity
-            )
-        )
-    ]
+    surfaced_cfs = _filter_diff_gate([sf], baseline_gate_severity)
 
     assert gate_failed(surfaced_cfs, "high") is False
 
@@ -324,21 +288,10 @@ def test_no_baseline_gate_unchanged():
     f = _finding(severity="high")
     cf = _cf(f)
 
-    baseline = None
-
     all_cfs = [cf]
-    if baseline is not None:
-        from audit_packs_core.baseline import fingerprint as _fp
-
-        baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
-        gated_cfs = [
-            c
-            for c in all_cfs
-            if _fp(c.finding) not in baseline_fps
-            or _exceeds_gate_severity(c.finding.severity, "")
-        ]
-    else:
-        gated_cfs = all_cfs
+    # cli.main() skips the baseline filter entirely when no baseline is loaded;
+    # gated_cfs is set directly to all_cfs without calling _filter_full_gate.
+    gated_cfs = all_cfs
 
     assert gated_cfs is all_cfs  # same object — no filtering applied
     assert gate_failed(gated_cfs, "high") is True
@@ -356,16 +309,11 @@ def test_full_path_baselined_finding_excused():
     baseline = _baseline_from_findings(f)
 
     all_cfs = [cf]
-    from audit_packs_core.baseline import fingerprint as _fp
-
     baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
     baseline_gate_severity = ""
-    gated_cfs = [
-        c
-        for c in all_cfs
-        if _fp(c.finding) not in baseline_fps
-        or _exceeds_gate_severity(c.finding.severity, baseline_gate_severity)
-    ]
+
+    # Exercise the REAL cli filter — if cli.py's condition changes this test fails
+    gated_cfs = _filter_full_gate(all_cfs, baseline_fps, baseline_gate_severity)
 
     assert gated_cfs == []
     assert gate_failed(gated_cfs, "high") is False
@@ -379,16 +327,11 @@ def test_full_path_unmatched_still_gates():
     baseline = _baseline_from_findings(f_baseline)
 
     all_cfs = [cf_new]
-    from audit_packs_core.baseline import fingerprint as _fp
-
     baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
     baseline_gate_severity = ""
-    gated_cfs = [
-        c
-        for c in all_cfs
-        if _fp(c.finding) not in baseline_fps
-        or _exceeds_gate_severity(c.finding.severity, baseline_gate_severity)
-    ]
+
+    # Exercise the REAL cli filter — if cli.py's condition changes this test fails
+    gated_cfs = _filter_full_gate(all_cfs, baseline_fps, baseline_gate_severity)
 
     assert gated_cfs == [cf_new]
     assert gate_failed(gated_cfs, "high") is True
@@ -401,16 +344,11 @@ def test_full_path_safety_valve_critical_in_baseline_still_gates():
     baseline = _baseline_from_findings(f)
 
     all_cfs = [cf]
-    from audit_packs_core.baseline import fingerprint as _fp
-
     baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
     baseline_gate_severity = "critical"
-    gated_cfs = [
-        c
-        for c in all_cfs
-        if _fp(c.finding) not in baseline_fps
-        or _exceeds_gate_severity(c.finding.severity, baseline_gate_severity)
-    ]
+
+    # Exercise the REAL cli filter — if cli.py's condition changes this test fails
+    gated_cfs = _filter_full_gate(all_cfs, baseline_fps, baseline_gate_severity)
 
     assert gated_cfs == [cf]
     assert gate_failed(gated_cfs, "high") is True

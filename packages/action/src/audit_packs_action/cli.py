@@ -40,6 +40,7 @@ from audit_packs_action.report import (
     write_job_summary,
 )
 from audit_packs_core.trust import TrustPolicy, repo_config_allowed, _TRUTHY
+from audit_packs_core.baseline import fingerprint as _fp
 
 import logging
 
@@ -57,6 +58,43 @@ def _exceeds_gate_severity(severity: str, baseline_gate_severity: str) -> bool:
     if not baseline_gate_severity:
         return False
     return severity_rank(severity) >= severity_rank(baseline_gate_severity)
+
+
+def _filter_diff_gate(scored: list, baseline_gate_severity: str) -> list:
+    """Return the ControlFindings that pass the diff-path severity gate.
+
+    Surfaced findings that are baselined are excused unless their severity
+    meets or exceeds *baseline_gate_severity* (the safety-valve threshold).
+    When baseline_gate_severity is empty, all baselined findings are excused.
+    """
+    return [
+        sf.result.control_finding
+        for sf in scored
+        if sf.surfaced
+        and (
+            not sf.baselined
+            or _exceeds_gate_severity(
+                sf.result.control_finding.finding.severity,
+                baseline_gate_severity,
+            )
+        )
+    ]
+
+
+def _filter_full_gate(
+    all_cfs: list, baseline_fps: frozenset, baseline_gate_severity: str
+) -> list:
+    """Return the ControlFindings that pass the full-path severity gate.
+
+    A finding is excluded from the gate when its fingerprint appears in the
+    baseline AND its severity is below *baseline_gate_severity*.
+    """
+    return [
+        cf
+        for cf in all_cfs
+        if _fp(cf.finding) not in baseline_fps
+        or _exceeds_gate_severity(cf.finding.severity, baseline_gate_severity)
+    ]
 
 
 def _resolve_ast_rules_dir(
@@ -2086,8 +2124,6 @@ def main() -> int:
         )
         # --- baseline suppression (diff path) ---
         if baseline is not None:
-            from audit_packs_core.baseline import fingerprint as _fp
-
             baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
             new_scored = []
             for sf in scored:
@@ -2131,18 +2167,7 @@ def main() -> int:
                 f"{', '.join(missing)} not set; skipping PR summary comment.",
                 file=sys.stderr,
             )
-        surfaced_cfs = [
-            sf.result.control_finding
-            for sf in scored
-            if sf.surfaced
-            and (
-                not sf.baselined
-                or _exceeds_gate_severity(
-                    sf.result.control_finding.finding.severity,
-                    args.baseline_gate_severity,
-                )
-            )
-        ]
+        surfaced_cfs = _filter_diff_gate(scored, args.baseline_gate_severity)
         if gate_failed(surfaced_cfs, fail_on):
             gate_tripped = True
 
@@ -2216,21 +2241,18 @@ def main() -> int:
             _output_pairs["sarif-path"] = "audit-packs.sarif"
         _write_github_output(_output_pairs)
 
+        # scan_mode == "both" runs assess() above for coverage reporting, but the
+        # full-path severity gate only fires for scan_mode == "full". In "both"
+        # mode the diff-path gate (applied above) handles PR feedback; the full
+        # path is used for OSCAL/coverage/SARIF artifacts only.
         if scan_mode == "full":
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]
             # --- baseline suppression (full path) ---
             if baseline is not None:
-                from audit_packs_core.baseline import fingerprint as _fp
-
                 baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
-                gated_cfs = [
-                    cf
-                    for cf in all_cfs
-                    if _fp(cf.finding) not in baseline_fps
-                    or _exceeds_gate_severity(
-                        cf.finding.severity, args.baseline_gate_severity
-                    )
-                ]
+                gated_cfs = _filter_full_gate(
+                    all_cfs, baseline_fps, args.baseline_gate_severity
+                )
             else:
                 gated_cfs = all_cfs
             if gate_failed(gated_cfs, fail_on):

@@ -102,34 +102,36 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `CliSpinner` | L103 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
+| `CliSpinner` | L141 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_exceeds_gate_severity` | L51 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
-| `_resolve_ast_rules_dir` | L62 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
-| `_resolve_scanners_dir` | L82 |  | Resolve the declarative-scanner plugin directory. |
-| `normalize_frameworks` | L186 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
-| `_rel` | L199 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
-| `_run_engines_parallel` | L208 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
-| `analyze` | L353 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
-| `_read_all_files` | L538 |  | — |
-| `assess` | L559 |  | Run engines over the full workspace and return ControlStatus objects. |
-| `validate_policies` | L751 |  | Validate compliance packs and semgrep rules schemas. |
-| `init_wizard` | L870 |  | Run an interactive wizard to configure audit-packs. |
-| `print_local_report` | L1038 |  | Print a beautiful console compliance report for local runs. |
-| `print_local_coverage_matrix` | L1094 |  | Print the control coverage matrix directly to the console. |
-| `pack_init` | L1146 |  | — |
-| `pack_validate` | L1195 |  | — |
-| `pack_test` | L1302 |  | — |
-| `pack_publish` | L1391 |  | — |
-| `_safe_framework` | L1445 |  | Validate a framework identifier from a pack's controls.yaml. |
-| `pack_install` | L1461 |  | — |
-| `handle_pack_subcommand` | L1578 |  | — |
-| `_write_github_output` | L1647 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `_apply_allow_repo_config_flag` | L1668 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
-| `main` | L1674 |  | — |
+| `_exceeds_gate_severity` | L52 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
+| `_filter_diff_gate` | L63 |  | Return the ControlFindings that pass the diff-path severity gate. |
+| `_filter_full_gate` | L84 |  | Return the ControlFindings that pass the full-path severity gate. |
+| `_resolve_ast_rules_dir` | L100 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
+| `_resolve_scanners_dir` | L120 |  | Resolve the declarative-scanner plugin directory. |
+| `normalize_frameworks` | L224 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
+| `_rel` | L237 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
+| `_run_engines_parallel` | L246 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
+| `analyze` | L391 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
+| `_read_all_files` | L576 |  | — |
+| `assess` | L597 |  | Run engines over the full workspace and return ControlStatus objects. |
+| `validate_policies` | L789 |  | Validate compliance packs and semgrep rules schemas. |
+| `init_wizard` | L908 |  | Run an interactive wizard to configure audit-packs. |
+| `print_local_report` | L1076 |  | Print a beautiful console compliance report for local runs. |
+| `print_local_coverage_matrix` | L1132 |  | Print the control coverage matrix directly to the console. |
+| `pack_init` | L1184 |  | — |
+| `pack_validate` | L1233 |  | — |
+| `pack_test` | L1340 |  | — |
+| `pack_publish` | L1429 |  | — |
+| `_safe_framework` | L1483 |  | Validate a framework identifier from a pack's controls.yaml. |
+| `pack_install` | L1499 |  | — |
+| `handle_pack_subcommand` | L1616 |  | — |
+| `_write_github_output` | L1685 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L1706 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L1712 |  | — |
 
 **Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.baseline`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
