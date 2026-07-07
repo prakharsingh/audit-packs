@@ -1712,7 +1712,7 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
 
     Example::
 
-        audit-packs baseline --frameworks nist-800-53,soc2 --output .audit-baseline.json
+        audit-packs baseline --frameworks nist-800-53,soc2 --baseline-file .audit-baseline.json
     """
     import argparse
     import pathlib
@@ -1733,7 +1733,7 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
         help="Comma-separated framework IDs to evaluate (default: nist-800-53)",
     )
     parser.add_argument(
-        "--output",
+        "--baseline-file",
         default=os.environ.get("BASELINE_FILE", ".audit-baseline.json"),
         help="Output path for the baseline JSON file (default: .audit-baseline.json)",
     )
@@ -1756,6 +1756,39 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
         "--codeql-sarif",
         default=os.environ.get("CODEQL_SARIF_DIR", ""),
         help="Path to directory containing CodeQL SARIF outputs",
+    )
+    parser.add_argument(
+        "--trivy-enabled",
+        action="store_true",
+        default=os.environ.get("TRIVY_ENABLED", "true").lower() == "true",
+        help="Include Trivy findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-trivy-enabled",
+        dest="trivy_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--tfsec-enabled",
+        action="store_true",
+        default=os.environ.get("TFSEC_ENABLED", "true").lower() == "true",
+        help="Include tfsec findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-tfsec-enabled",
+        dest="tfsec_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--gitleaks-enabled",
+        action="store_true",
+        default=os.environ.get("GITLEAKS_ENABLED", "true").lower() == "true",
+        help="Include gitleaks findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-gitleaks-enabled",
+        dest="gitleaks_enabled",
+        action="store_false",
     )
 
     args = parser.parse_args(argv)
@@ -1793,7 +1826,7 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
-    output_path = pathlib.Path(args.output)
+    output_path = pathlib.Path(args.baseline_file)
 
     print(
         f"[audit-packs baseline] scanning {workspace} for {','.join(frameworks)}…",
@@ -1809,6 +1842,9 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
             frameworks,
             adj_mode=_AdjMode.OFF,
             codeql_sarif_dir=args.codeql_sarif,
+            trivy_enabled=args.trivy_enabled,
+            tfsec_enabled=args.tfsec_enabled,
+            gitleaks_enabled=args.gitleaks_enabled,
         )
     except Exception as exc:
         print(f"[audit-packs baseline] ERROR during scan: {exc}", file=sys.stderr)
@@ -1827,7 +1863,7 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
     from importlib.metadata import version as pkg_version
 
     try:
-        tool_version = pkg_version("audit-packs-action")
+        tool_version = pkg_version("audit-packs")
     except Exception:
         tool_version = "unknown"
 
@@ -2316,7 +2352,7 @@ def main() -> int:
             print(
                 f"[audit-packs] {new_count} new finding(s) (gated), "
                 f"{baselined_count} baselined (pre-existing), "
-                f"{len(stale)} baseline entrie(s) resolved",
+                f"{len(stale)} baseline {'entry' if len(stale) == 1 else 'entries'} resolved",
                 flush=True,
             )
         summary = build_summary_comment(

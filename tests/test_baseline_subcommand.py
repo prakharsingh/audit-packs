@@ -122,7 +122,7 @@ def test_baseline_subcommand_writes_valid_json():
             RULES,
             "--frameworks",
             "nist-800-53",
-            "--output",
+            "--baseline-file",
             output,
         ]
         with _patch_engines():
@@ -155,7 +155,7 @@ def test_baseline_subcommand_exit_zero():
             RULES,
             "--frameworks",
             "nist-800-53",
-            "--output",
+            "--baseline-file",
             output,
         ]
         with _patch_engines():
@@ -228,7 +228,7 @@ def test_baseline_subcommand_deduplicates_findings():
             RULES,
             "--frameworks",
             "nist-800-53",
-            "--output",
+            "--baseline-file",
             output,
         ]
         with _patch_engines(mock_sarif=duplicate_sarif):
@@ -258,7 +258,7 @@ def test_baseline_subcommand_roundtrip():
             RULES,
             "--frameworks",
             "nist-800-53",
-            "--output",
+            "--baseline-file",
             str(output_path),
         ]
         with _patch_engines():
