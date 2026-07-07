@@ -32,6 +32,8 @@ class ScoredFinding:
     finding_score: float
     surfaced: bool
     suppression_reason: str
+    baselined: bool = False
+    baseline_reason: str = ""
 
 
 def score_finding(

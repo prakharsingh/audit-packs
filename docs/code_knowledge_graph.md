@@ -244,12 +244,12 @@ Returns AdjudicationResult with float confidence scores.*
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `score_finding` | L37 |  | — |
-| `apply_confidence_gate` | L52 |  | — |
-| `redact_scored_findings` | L79 |  | The redaction chokepoint: evidence, message, and rationale are all redacted |
-| `get_historical_precision` | L114 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
-| `update_precision` | L123 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
-| `control_severity_score` | L133 |  | — |
+| `score_finding` | L39 |  | — |
+| `apply_confidence_gate` | L54 |  | — |
+| `redact_scored_findings` | L81 |  | The redaction chokepoint: evidence, message, and rationale are all redacted |
+| `get_historical_precision` | L116 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
+| `update_precision` | L125 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
+| `control_severity_score` | L135 |  | — |
 
 **Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
 
