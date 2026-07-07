@@ -14,6 +14,7 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.
 from __future__ import annotations
 
 import os
+import pathlib
 import sys
 import itertools
 import threading
@@ -21,7 +22,7 @@ import time
 from dataclasses import replace
 
 from audit_packs_ai.adjudicate import AdjudicationMode
-from audit_packs_core.models import SEVERITIES
+from audit_packs_core.models import SEVERITIES, severity_rank
 from audit_packs_action.engines import (
     run_git_diff,
 )
@@ -45,6 +46,17 @@ import logging
 log = logging.getLogger(__name__)
 
 _VALID_SCAN_MODES = ("diff", "full", "both")
+
+
+def _exceeds_gate_severity(severity: str, baseline_gate_severity: str) -> bool:
+    """Return True if this finding's severity meets/exceeds the safety valve threshold.
+
+    If baseline_gate_severity is empty, always returns False (excuse all baselined
+    findings from the gate regardless of severity).
+    """
+    if not baseline_gate_severity:
+        return False
+    return severity_rank(severity) >= severity_rank(baseline_gate_severity)
 
 
 def _resolve_ast_rules_dir(
@@ -1761,6 +1773,23 @@ def main() -> int:
         help="Directory containing declarative scanner plugins",
     )
     parser.add_argument(
+        "--baseline-file",
+        default=os.environ.get("BASELINE_FILE", ""),
+        help=(
+            "Path to baseline JSON file. Findings matching the baseline are excluded "
+            "from the severity gate and shown as pre-existing in reports."
+        ),
+    )
+    parser.add_argument(
+        "--baseline-gate-severity",
+        default=os.environ.get("BASELINE_GATE_SEVERITY", ""),
+        choices=("", *SEVERITIES),
+        help=(
+            "Baselined findings AT OR ABOVE this severity still gate, even if in baseline. "
+            "Empty (default) = excuse all severities."
+        ),
+    )
+    parser.add_argument(
         "--init",
         action="store_true",
         help="Interactive configuration wizard to bootstrap compliance",
@@ -1931,6 +1960,25 @@ def main() -> int:
         except Exception:
             pass
 
+    baseline = None
+    if args.baseline_file:
+        baseline_path = pathlib.Path(args.baseline_file)
+        if baseline_path.exists():
+            from audit_packs_core.baseline import load as load_baseline
+
+            try:
+                baseline = load_baseline(baseline_path)
+            except Exception as exc:
+                print(
+                    f"[audit-packs] WARNING: could not load baseline '{baseline_path}': {exc}",
+                    flush=True,
+                )
+        else:
+            print(
+                f"[audit-packs] WARNING: baseline-file '{baseline_path}' not found; suppression disabled",
+                flush=True,
+            )
+
     audit_confirm = os.environ.get("AUDIT_CONFIRM", "")
     if audit_confirm:
         from audit_packs_ai.confidence import update_precision
@@ -2036,6 +2084,22 @@ def main() -> int:
             precomputed_sarif=precomputed_sarif,
             trust_policy=trust_policy,
         )
+        # --- baseline suppression (diff path) ---
+        if baseline is not None:
+            from audit_packs_core.baseline import fingerprint as _fp
+
+            baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+            new_scored = []
+            for sf in scored:
+                fp = _fp(sf.result.control_finding.finding)
+                if fp in baseline_fps:
+                    sf = replace(
+                        sf,
+                        baselined=True,
+                        baseline_reason=f"matched baseline fingerprint {fp[:12]}",
+                    )
+                new_scored.append(sf)
+            scored = new_scored
         surfaced_count = sum(1 for sf in scored if sf.surfaced)
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
         summary = build_summary_comment(scored, threshold=threshold, weights=weights)
@@ -2067,7 +2131,18 @@ def main() -> int:
                 f"{', '.join(missing)} not set; skipping PR summary comment.",
                 file=sys.stderr,
             )
-        surfaced_cfs = [sf.result.control_finding for sf in scored if sf.surfaced]
+        surfaced_cfs = [
+            sf.result.control_finding
+            for sf in scored
+            if sf.surfaced
+            and (
+                not sf.baselined
+                or _exceeds_gate_severity(
+                    sf.result.control_finding.finding.severity,
+                    args.baseline_gate_severity,
+                )
+            )
+        ]
         if gate_failed(surfaced_cfs, fail_on):
             gate_tripped = True
 
@@ -2143,7 +2218,22 @@ def main() -> int:
 
         if scan_mode == "full":
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]
-            if gate_failed(all_cfs, fail_on):
+            # --- baseline suppression (full path) ---
+            if baseline is not None:
+                from audit_packs_core.baseline import fingerprint as _fp
+
+                baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+                gated_cfs = [
+                    cf
+                    for cf in all_cfs
+                    if _fp(cf.finding) not in baseline_fps
+                    or _exceeds_gate_severity(
+                        cf.finding.severity, args.baseline_gate_severity
+                    )
+                ]
+            else:
+                gated_cfs = all_cfs
+            if gate_failed(gated_cfs, fail_on):
                 gate_tripped = True
 
     # Slack and Jira Notifications

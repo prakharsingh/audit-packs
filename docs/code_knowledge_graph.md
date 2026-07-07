@@ -35,6 +35,7 @@ graph TD
     baseline --> models
     cli --> adjudicate
     cli --> agents
+    cli --> baseline
     cli --> confidence
     cli --> coverage
     cli --> dataflow
@@ -101,35 +102,36 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `CliSpinner` | L91 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
+| `CliSpinner` | L103 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_resolve_ast_rules_dir` | L50 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
-| `_resolve_scanners_dir` | L70 |  | Resolve the declarative-scanner plugin directory. |
-| `normalize_frameworks` | L174 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
-| `_rel` | L187 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
-| `_run_engines_parallel` | L196 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
-| `analyze` | L341 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
-| `_read_all_files` | L526 |  | — |
-| `assess` | L547 |  | Run engines over the full workspace and return ControlStatus objects. |
-| `validate_policies` | L739 |  | Validate compliance packs and semgrep rules schemas. |
-| `init_wizard` | L858 |  | Run an interactive wizard to configure audit-packs. |
-| `print_local_report` | L1026 |  | Print a beautiful console compliance report for local runs. |
-| `print_local_coverage_matrix` | L1082 |  | Print the control coverage matrix directly to the console. |
-| `pack_init` | L1134 |  | — |
-| `pack_validate` | L1183 |  | — |
-| `pack_test` | L1290 |  | — |
-| `pack_publish` | L1379 |  | — |
-| `_safe_framework` | L1433 |  | Validate a framework identifier from a pack's controls.yaml. |
-| `pack_install` | L1449 |  | — |
-| `handle_pack_subcommand` | L1566 |  | — |
-| `_write_github_output` | L1635 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `_apply_allow_repo_config_flag` | L1656 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
-| `main` | L1662 |  | — |
+| `_exceeds_gate_severity` | L51 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
+| `_resolve_ast_rules_dir` | L62 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
+| `_resolve_scanners_dir` | L82 |  | Resolve the declarative-scanner plugin directory. |
+| `normalize_frameworks` | L186 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
+| `_rel` | L199 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
+| `_run_engines_parallel` | L208 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
+| `analyze` | L353 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
+| `_read_all_files` | L538 |  | — |
+| `assess` | L559 |  | Run engines over the full workspace and return ControlStatus objects. |
+| `validate_policies` | L751 |  | Validate compliance packs and semgrep rules schemas. |
+| `init_wizard` | L870 |  | Run an interactive wizard to configure audit-packs. |
+| `print_local_report` | L1038 |  | Print a beautiful console compliance report for local runs. |
+| `print_local_coverage_matrix` | L1094 |  | Print the control coverage matrix directly to the console. |
+| `pack_init` | L1146 |  | — |
+| `pack_validate` | L1195 |  | — |
+| `pack_test` | L1302 |  | — |
+| `pack_publish` | L1391 |  | — |
+| `_safe_framework` | L1445 |  | Validate a framework identifier from a pack's controls.yaml. |
+| `pack_install` | L1461 |  | — |
+| `handle_pack_subcommand` | L1578 |  | — |
+| `_write_github_output` | L1647 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L1668 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L1674 |  | — |
 
-**Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
+**Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.baseline`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
 ---
 
