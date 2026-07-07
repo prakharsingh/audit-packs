@@ -98,6 +98,8 @@ The action posts an evidence-backed PR summary comment (diff-filtered, updated i
 | `gitleaks-enabled` | `true` | Enable gitleaks secret detection. |
 | `allow-repo-config` | `false` | Trust repo-supplied configuration (ast-rules/, scanner plugins, audit-models.yaml base_url/api_key_env). The scanned repository is untrusted by default — only enable for repositories you fully control. |
 | `redact-engines` | `""` | Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines. |
+| `baseline-file` | `""` | Repo-relative path to a baseline JSON file created by `audit-packs baseline`. When provided, findings already in the baseline are excluded from the severity gate and appear in a "Baselined (pre-existing)" PR comment section. |
+| `baseline-gate-severity` | `""` | Safety valve: baseline entries at or above this severity still gate the PR. One of `low` / `medium` / `high` / `critical`. Empty = excuse all baselined findings regardless of severity. |
 | `github-token` | `${{ github.token }}` | GitHub token used to post the PR summary comment. Defaults to the workflow's automatic token. |
 | `pr-number` | `${{ github.event.pull_request.number }}` | Pull request number to comment on. Defaults to the number of the triggering pull_request event (empty on non-PR events). |
 
@@ -149,6 +151,82 @@ Evidence redaction is always on (`core/redact.py`): gitleaks evidence is fully m
 other engines' evidence is scrubbed against built-in secret patterns before
 reaching any sink (PR comments, Slack, Jira, OSCAL, SARIF, console). There is
 no off switch.
+
+## Adopting on a legacy repo (baseline suppression)
+
+When you first add audit-packs to an existing project, pre-existing findings will trip the gate. Baseline suppression lets you snapshot the current state so future runs only gate on **new** findings while pre-existing debt stays visible as evidence.
+
+### One-time setup
+
+**Step 1 — Generate the baseline.**  Run the `baseline` subcommand locally (or in a one-off CI job):
+
+    audit-packs baseline \
+      --frameworks nist-800-53,soc2 \
+      --packs-dir packs \
+      --baseline-file .audit-baseline.json
+
+This writes a `.audit-baseline.json` file containing a fingerprint for every current finding.
+
+**Step 2 — Commit the baseline file.**
+
+    git add .audit-baseline.json
+    git commit -m "chore: add audit-packs baseline snapshot"
+
+**Step 3 — Reference the baseline in your workflow.**
+
+    - uses: prakharsingh/audit-packs@v0
+      with:
+        frameworks: nist-800-53,soc2
+        baseline-file: .audit-baseline.json
+
+### How it works
+
+- Pre-existing findings matched by the baseline appear in a **"Baselined / pre-existing"** section in the PR comment. They are not counted against the `fail-on` threshold.
+- Genuinely new findings still fail the gate as usual.
+- Stale entries — baseline fingerprints with no matching current finding — are reported as **"resolved"** with a hint to regenerate the baseline.
+
+### Safety valve
+
+Use `baseline-gate-severity` to never excuse findings at or above a given severity,
+even when they appear in the baseline:
+
+    - uses: prakharsingh/audit-packs@v0
+      with:
+        frameworks: nist-800-53
+        baseline-file: .audit-baseline.json
+        baseline-gate-severity: critical   # critical findings always gate
+
+### Refreshing the baseline
+
+After fixing pre-existing issues or when the fingerprint set drifts, regenerate:
+
+    audit-packs baseline --frameworks nist-800-53,soc2 --packs-dir packs \
+      --baseline-file .audit-baseline.json
+    git add .audit-baseline.json
+    git commit -m "chore: refresh audit-packs baseline"
+
+### Baseline file format
+
+The `.audit-baseline.json` file is human-readable JSON committed to the repo:
+
+    {
+      "schema_version": "1",
+      "generated_at": "2024-01-15T10:30:00Z",
+      "frameworks": ["nist-800-53"],
+      "tool_version": "1.2.0",
+      "entries": [
+        {
+          "fingerprint": "a3f8c2d1...",
+          "fingerprint_method": "primary",
+          "engine": "checkov",
+          "check_id": "CKV_AWS_19",
+          "file": "main.tf",
+          "line": 42,
+          "severity": "high",
+          "message": "Ensure S3 bucket has server side encryption enabled"
+        }
+      ]
+    }
 
 ## Outputs
 

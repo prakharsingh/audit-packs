@@ -120,6 +120,16 @@ inputs:
     required: false
     default: ""
 
+  baseline-file:
+    description: "Repo-relative path to a baseline JSON file created by `audit-packs baseline`. When provided, findings already in the baseline are excluded from the severity gate (shown in a separate 'Baselined' PR comment section)."
+    required: false
+    default: ""
+
+  baseline-gate-severity:
+    description: "Safety valve: baseline entries at or above this severity still gate the PR even when baselined. One of low | medium | high | critical. Leave empty (default) to excuse all baselined findings regardless of severity."
+    required: false
+    default: ""
+
   github-token:
     description: "GitHub token used to post the PR summary comment. Defaults to the workflow's automatic token."
     required: false
@@ -174,3 +184,5 @@ runs:
     PR_NUMBER:            ${{ inputs.pr-number }}
     AUDIT_ALLOW_REPO_CONFIG: ${{ inputs.allow-repo-config }}
     AUDIT_REDACT_ENGINES: ${{ inputs.redact-engines }}
+    BASELINE_FILE:          ${{ inputs.baseline-file }}
+    BASELINE_GATE_SEVERITY: ${{ inputs.baseline-gate-severity }}

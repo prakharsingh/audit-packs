@@ -146,6 +146,20 @@ You can use the dedicated `pack` subcommand space for framework pack management,
 
 ---
 
+## 🔒 2. Adopting on a legacy repo (baseline suppression)
+
+If your repo already has findings, running audit-packs the first time will fail the gate on pre-existing debt. Use baseline suppression to snapshot the current state and only gate on *new* findings going forward.
+
+**Quickstart (3 steps):**
+
+1. **Generate** — `audit-packs baseline --frameworks nist-800-53 --packs-dir packs --baseline-file .audit-baseline.json`
+2. **Commit** — `git add .audit-baseline.json && git commit -m "chore: add audit-packs baseline"`
+3. **Wire up** — add `baseline-file: .audit-baseline.json` to your workflow `with:` block
+
+See [Adopting on a legacy repo](../README.md#adopting-on-a-legacy-repo-baseline-suppression) for the full format reference, safety valve (`baseline-gate-severity`), and refresh workflow.
+
+---
+
 ## 💻 2. VS Code Extension Setup
 
 Catch compliance errors inline as you edit your code:
