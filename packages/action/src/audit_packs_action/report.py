@@ -70,13 +70,39 @@ def _finding_body(sf) -> str:
     )
 
 
-def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> str:
+def build_summary_comment(
+    all_scored: list,
+    threshold: float,
+    weights: dict,
+    *,
+    baseline=None,
+    stale=None,
+) -> str:
     """Build the single updatable PR summary comment for this run.
 
     Returns clean Markdown without AUDIT_PACKS_MARKER — the marker is prepended
     by upsert_summary_comment so callers (Slack, Jira) receive uncontaminated text.
+
+    Args:
+        all_scored:  List of ScoredFinding objects from the current scan.
+        threshold:   Confidence gate threshold (float in [0, 1]).
+        weights:     Score weight dict.
+        baseline:    Optional Baseline object. When provided, adds a
+                     "Baselined / pre-existing" section and a
+                     "Baseline entries resolved" section (if *stale* is non-empty).
+                     When None, both sections are omitted entirely.
+        stale:       Optional list of BaselineEntry objects representing resolved
+                     (fixed) baseline entries. Only used when *baseline* is not None.
     """
     from collections import defaultdict
+
+    # Classify findings once so every section uses consistent buckets.
+    new_findings = [
+        sf for sf in all_scored if sf.surfaced and not getattr(sf, "baselined", False)
+    ]
+    baselined_findings = [
+        sf for sf in all_scored if sf.surfaced and getattr(sf, "baselined", False)
+    ]
 
     by_framework: dict[str, list] = defaultdict(list)
     for sf in all_scored:
@@ -88,26 +114,34 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
         "| Framework | Findings | Suppressed | Avg Score |",
         "|---|---|---|---|",
     ]
-    total_surfaced = 0
+    total_new = 0
     total_suppressed = 0
 
     for fw, sfs in sorted(by_framework.items()):
-        surfaced = [s for s in sfs if s.surfaced]
+        new_sfs = [s for s in sfs if s.surfaced and not getattr(s, "baselined", False)]
         suppressed = [s for s in sfs if not s.surfaced]
         avg = (
-            round(sum(s.finding_score for s in surfaced) / len(surfaced) * 100)
-            if surfaced
+            round(sum(s.finding_score for s in new_sfs) / len(new_sfs) * 100)
+            if new_sfs
             else 0
         )
-        lines.append(f"| {fw} | {len(surfaced)} | {len(suppressed)} | {avg}% |")
-        total_surfaced += len(surfaced)
+        lines.append(f"| {fw} | {len(new_sfs)} | {len(suppressed)} | {avg}% |")
+        total_new += len(new_sfs)
         total_suppressed += len(suppressed)
 
     lines.append("")
-    lines.append(
-        f"Total: {total_surfaced} surfaced, {total_suppressed} suppressed (FP). "
-        f"Threshold: {round(threshold * 100)}%."
-    )
+    total_baselined = len(baselined_findings)
+    if baseline is not None and total_baselined:
+        lines.append(
+            f"Total: {total_new} new, {total_baselined} baselined (pre-existing), "
+            f"{total_suppressed} suppressed (FP). "
+            f"Threshold: {round(threshold * 100)}%."
+        )
+    else:
+        lines.append(
+            f"Total: {total_new} surfaced, {total_suppressed} suppressed (FP). "
+            f"Threshold: {round(threshold * 100)}%."
+        )
     weight_formula = " + ".join(
         f"{w}·{k}"
         for k, w in [
@@ -121,15 +155,47 @@ def build_summary_comment(all_scored: list, threshold: float, weights: dict) -> 
     )
     lines.append(f"Score = {weight_formula}")
 
-    surfaced_findings = [sf for sf in all_scored if sf.surfaced]
-    if surfaced_findings:
+    # ── New (non-baselined) surfaced findings ─────────────────────────────────
+    if new_findings:
         lines.append("")
         lines.append("### Findings")
-        for sf in surfaced_findings:
+        for sf in new_findings:
             f = sf.result.control_finding.finding
             loc = f"{f.file}:{f.line}" if f.line else f"{f.file}:(file)"
             lines.append(f"\n**`{loc}`**")
             lines.append(_finding_body(sf))
+
+    # ── Baselined / pre-existing section ─────────────────────────────────────
+    if baseline is not None:
+        lines.append("")
+        lines.append(f"### Baselined / pre-existing ({total_baselined})")
+        lines.append(
+            "> These findings were present when the baseline was created "
+            "and are excluded from the severity gate."
+        )
+        if baselined_findings:
+            lines.append("")
+            lines.append("| Severity | Control | Engine | Finding |")
+            lines.append("|---|---|---|---|")
+            for sf in baselined_findings:
+                cf = sf.result.control_finding
+                f = cf.finding
+                lines.append(
+                    f"| `{f.severity}` | {cf.framework.upper()} / {cf.control_id} "
+                    f"| {f.engine} ({f.check_id}) | {f.message} |"
+                )
+
+    # ── Baseline entries resolved section ─────────────────────────────────────
+    if baseline is not None and stale:
+        lines.append("")
+        lines.append(f"### Baseline entries resolved ({len(stale)})")
+        lines.append(
+            "> These findings were in the baseline but no longer appear — "
+            "the debt has been fixed. Run `audit-packs baseline` to refresh."
+        )
+        lines.append("")
+        for entry in stale:
+            lines.append(f"- `{entry.check_id}` @ `{entry.file}` ({entry.engine})")
 
     return "\n".join(lines)
 

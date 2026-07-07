@@ -102,38 +102,38 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `CliSpinner` | L141 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
+| `CliSpinner` | L144 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_exceeds_gate_severity` | L52 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
-| `_filter_diff_gate` | L63 |  | Return the ControlFindings that pass the diff-path severity gate. |
-| `_filter_full_gate` | L84 |  | Return the ControlFindings that pass the full-path severity gate. |
-| `_resolve_ast_rules_dir` | L100 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
-| `_resolve_scanners_dir` | L120 |  | Resolve the declarative-scanner plugin directory. |
-| `normalize_frameworks` | L224 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
-| `_rel` | L237 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
-| `_run_engines_parallel` | L246 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
-| `analyze` | L391 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
-| `_read_all_files` | L576 |  | — |
-| `assess` | L597 |  | Run engines over the full workspace and return ControlStatus objects. |
-| `validate_policies` | L789 |  | Validate compliance packs and semgrep rules schemas. |
-| `init_wizard` | L908 |  | Run an interactive wizard to configure audit-packs. |
-| `print_local_report` | L1076 |  | Print a beautiful console compliance report for local runs. |
-| `print_local_coverage_matrix` | L1132 |  | Print the control coverage matrix directly to the console. |
-| `pack_init` | L1184 |  | — |
-| `pack_validate` | L1233 |  | — |
-| `pack_test` | L1340 |  | — |
-| `pack_publish` | L1429 |  | — |
-| `_safe_framework` | L1483 |  | Validate a framework identifier from a pack's controls.yaml. |
-| `pack_install` | L1499 |  | — |
-| `handle_pack_subcommand` | L1616 |  | — |
-| `_finding_to_entry` | L1685 |  | Convert a Finding to a BaselineEntry for baseline serialisation. |
-| `_handle_baseline_subcommand` | L1703 |  | Snapshot current workspace findings into a baseline file. |
-| `_write_github_output` | L1846 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `_apply_allow_repo_config_flag` | L1867 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
-| `main` | L1873 |  | — |
+| `_exceeds_gate_severity` | L55 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
+| `_filter_diff_gate` | L66 |  | Return the ControlFindings that pass the diff-path severity gate. |
+| `_filter_full_gate` | L87 |  | Return the ControlFindings that pass the full-path severity gate. |
+| `_resolve_ast_rules_dir` | L103 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
+| `_resolve_scanners_dir` | L123 |  | Resolve the declarative-scanner plugin directory. |
+| `normalize_frameworks` | L227 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
+| `_rel` | L240 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
+| `_run_engines_parallel` | L249 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
+| `analyze` | L394 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
+| `_read_all_files` | L579 |  | — |
+| `assess` | L600 |  | Run engines over the full workspace and return ControlStatus objects. |
+| `validate_policies` | L792 |  | Validate compliance packs and semgrep rules schemas. |
+| `init_wizard` | L911 |  | Run an interactive wizard to configure audit-packs. |
+| `print_local_report` | L1079 |  | Print a beautiful console compliance report for local runs. |
+| `print_local_coverage_matrix` | L1135 |  | Print the control coverage matrix directly to the console. |
+| `pack_init` | L1187 |  | — |
+| `pack_validate` | L1236 |  | — |
+| `pack_test` | L1343 |  | — |
+| `pack_publish` | L1432 |  | — |
+| `_safe_framework` | L1486 |  | Validate a framework identifier from a pack's controls.yaml. |
+| `pack_install` | L1502 |  | — |
+| `handle_pack_subcommand` | L1619 |  | — |
+| `_finding_to_entry` | L1688 |  | Convert a Finding to a BaselineEntry for baseline serialisation. |
+| `_handle_baseline_subcommand` | L1706 |  | Snapshot current workspace findings into a baseline file. |
+| `_write_github_output` | L1849 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L1870 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L1876 |  | — |
 
 **Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.baseline`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
@@ -183,19 +183,19 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 | `_driver_version` | L16 |  | — |
 | `_finding_body` | L43 |  | Render a single surfaced ScoredFinding as a Markdown block. |
 | `build_summary_comment` | L73 |  | Build the single updatable PR summary comment for this run. |
-| `gate_failed` | L137 |  | — |
-| `build_coverage_matrix` | L144 |  | Build a human-readable control coverage matrix. |
-| `_coverage_md` | L180 |  | — |
-| `_coverage_counts` | L220 |  | — |
-| `_coverage_html_table` | L232 |  | — |
-| `_coverage_html_document` | L251 |  | — |
-| `build_sarif` | L331 |  | Build an aggregate SARIF document from ControlFindings. |
-| `write_job_summary` | L390 |  | Append *content* to the GitHub Actions job summary file. |
-| `upsert_summary_comment` | L417 |  | Create or update the audit-packs summary issue comment on a PR. |
-| `post_slack_message` | L484 |  | Post summary and finding alerts to Slack webhook. |
-| `create_jira_issue` | L571 |  | Create a Jira issue for compliance scan failure. |
-| `render_trust_section` | L665 |  | Markdown audit trail of repo-config trust decisions for this run. |
-| `build_compact_coverage_summary` | L681 |  | Build a compact, notification-friendly summary of control coverage. |
+| `gate_failed` | L203 |  | — |
+| `build_coverage_matrix` | L210 |  | Build a human-readable control coverage matrix. |
+| `_coverage_md` | L246 |  | — |
+| `_coverage_counts` | L286 |  | — |
+| `_coverage_html_table` | L298 |  | — |
+| `_coverage_html_document` | L317 |  | — |
+| `build_sarif` | L397 |  | Build an aggregate SARIF document from ControlFindings. |
+| `write_job_summary` | L456 |  | Append *content* to the GitHub Actions job summary file. |
+| `upsert_summary_comment` | L483 |  | Create or update the audit-packs summary issue comment on a PR. |
+| `post_slack_message` | L550 |  | Post summary and finding alerts to Slack webhook. |
+| `create_jira_issue` | L637 |  | Create a Jira issue for compliance scan failure. |
+| `render_trust_section` | L731 |  | Markdown audit trail of repo-config trust decisions for this run. |
+| `build_compact_coverage_summary` | L747 |  | Build a compact, notification-friendly summary of control coverage. |
 
 **Internal imports:** `audit_packs_core.models`
 

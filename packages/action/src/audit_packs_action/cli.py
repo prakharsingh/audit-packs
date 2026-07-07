@@ -40,7 +40,10 @@ from audit_packs_action.report import (
     write_job_summary,
 )
 from audit_packs_core.trust import TrustPolicy, repo_config_allowed, _TRUTHY
-from audit_packs_core.baseline import fingerprint as _fp
+from audit_packs_core.baseline import (
+    fingerprint as _fp,
+    stale_entries as _stale_entries,
+)
 
 import logging
 
@@ -2213,6 +2216,7 @@ def main() -> int:
 
     gate_tripped = False
     scored = []
+    stale = []
     control_statuses = []
 
     # ── Local-run header ──────────────────────────────────────────────────────
@@ -2299,9 +2303,29 @@ def main() -> int:
                     )
                 new_scored.append(sf)
             scored = new_scored
-        surfaced_count = sum(1 for sf in scored if sf.surfaced)
+            # Stale entries: baseline entries with no matching current finding.
+            # Use all findings from the scored set (best-effort — includes only
+            # diff-filtered findings in diff-only mode).
+            diff_findings = [sf.result.control_finding.finding for sf in scored]
+            stale = _stale_entries(diff_findings, baseline)
+        new_count = sum(1 for sf in scored if sf.surfaced and not sf.baselined)
+        baselined_count = sum(1 for sf in scored if sf.surfaced and sf.baselined)
+        surfaced_count = new_count + baselined_count
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
-        summary = build_summary_comment(scored, threshold=threshold, weights=weights)
+        if baseline is not None:
+            print(
+                f"[audit-packs] {new_count} new finding(s) (gated), "
+                f"{baselined_count} baselined (pre-existing), "
+                f"{len(stale)} baseline entrie(s) resolved",
+                flush=True,
+            )
+        summary = build_summary_comment(
+            scored,
+            threshold=threshold,
+            weights=weights,
+            baseline=baseline,
+            stale=stale,
+        )
 
         if not repo:
             print_local_report(scored, threshold, weights)
@@ -2425,7 +2449,11 @@ def main() -> int:
     if args.slack_webhook or (args.jira_url and args.jira_project):
         if scored:
             summary_text = build_summary_comment(
-                scored, threshold=threshold, weights=weights
+                scored,
+                threshold=threshold,
+                weights=weights,
+                baseline=baseline,
+                stale=stale,
             )
         elif control_statuses:
             summary_text = build_compact_coverage_summary(control_statuses)
