@@ -77,6 +77,7 @@ def build_summary_comment(
     *,
     baseline=None,
     stale=None,
+    baseline_gate_severity: str = "",
 ) -> str:
     """Build the single updatable PR summary comment for this run.
 
@@ -84,24 +85,47 @@ def build_summary_comment(
     by upsert_summary_comment so callers (Slack, Jira) receive uncontaminated text.
 
     Args:
-        all_scored:  List of ScoredFinding objects from the current scan.
-        threshold:   Confidence gate threshold (float in [0, 1]).
-        weights:     Score weight dict.
-        baseline:    Optional Baseline object. When provided, adds a
-                     "Baselined / pre-existing" section and a
-                     "Baseline entries resolved" section (if *stale* is non-empty).
-                     When None, both sections are omitted entirely.
-        stale:       Optional list of BaselineEntry objects representing resolved
-                     (fixed) baseline entries. Only used when *baseline* is not None.
+        all_scored:              List of ScoredFinding objects from the current scan.
+        threshold:               Confidence gate threshold (float in [0, 1]).
+        weights:                 Score weight dict.
+        baseline:                Optional Baseline object. When provided, adds a
+                                 "Baselined / pre-existing" section and a
+                                 "Baseline entries resolved" section (if *stale* is
+                                 non-empty).  When None, both sections are omitted.
+        stale:                   Optional list of BaselineEntry objects representing
+                                 resolved (fixed) baseline entries. Only used when
+                                 *baseline* is not None.
+        baseline_gate_severity:  Safety-valve threshold.  Baselined findings at or
+                                 above this severity are still gated and must appear
+                                 under the "Findings" header, not the "Baselined"
+                                 header.  Empty string (default) means all baselined
+                                 findings are excused.
     """
     from collections import defaultdict
+    from audit_packs_core.models import severity_rank
 
     # Classify findings once so every section uses consistent buckets.
+    # Gate-retained baselined findings (safety-valve) appear under Findings, not
+    # Baselined, because the gate is actually firing on them.
+    def _gate_retained(sf) -> bool:
+        """True when a baselined finding is kept by the severity safety valve."""
+        if not getattr(sf, "baselined", False):
+            return False
+        if not baseline_gate_severity:
+            return False
+        return severity_rank(
+            sf.result.control_finding.finding.severity
+        ) >= severity_rank(baseline_gate_severity)
+
     new_findings = [
-        sf for sf in all_scored if sf.surfaced and not getattr(sf, "baselined", False)
+        sf
+        for sf in all_scored
+        if sf.surfaced and (not getattr(sf, "baselined", False) or _gate_retained(sf))
     ]
     baselined_findings = [
-        sf for sf in all_scored if sf.surfaced and getattr(sf, "baselined", False)
+        sf
+        for sf in all_scored
+        if sf.surfaced and getattr(sf, "baselined", False) and not _gate_retained(sf)
     ]
 
     by_framework: dict[str, list] = defaultdict(list)
@@ -118,7 +142,12 @@ def build_summary_comment(
     total_suppressed = 0
 
     for fw, sfs in sorted(by_framework.items()):
-        new_sfs = [s for s in sfs if s.surfaced and not getattr(s, "baselined", False)]
+        # Gate-retained baselined findings count as gated (they still fail the gate).
+        new_sfs = [
+            s
+            for s in sfs
+            if s.surfaced and (not getattr(s, "baselined", False) or _gate_retained(s))
+        ]
         suppressed = [s for s in sfs if not s.surfaced]
         avg = (
             round(sum(s.finding_score for s in new_sfs) / len(new_sfs) * 100)
@@ -155,7 +184,7 @@ def build_summary_comment(
     )
     lines.append(f"Score = {weight_formula}")
 
-    # ── New (non-baselined) surfaced findings ─────────────────────────────────
+    # ── New (non-baselined) and gate-retained surfaced findings ──────────────
     if new_findings:
         lines.append("")
         lines.append("### Findings")
@@ -164,6 +193,12 @@ def build_summary_comment(
             loc = f"{f.file}:{f.line}" if f.line else f"{f.file}:(file)"
             lines.append(f"\n**`{loc}`**")
             lines.append(_finding_body(sf))
+            if _gate_retained(sf):
+                lines.append(
+                    f"> ⚠️ **Safety valve**: this finding is in the baseline but its "
+                    f"severity (`{f.severity}`) meets the `baseline-gate-severity` "
+                    f"threshold (`{baseline_gate_severity}`) — it still gates the PR."
+                )
 
     # ── Baselined / pre-existing section ─────────────────────────────────────
     if baseline is not None:
@@ -579,7 +614,11 @@ def post_slack_message(
         },
     ]
 
-    surfaced = [sf for sf in scored_findings if sf.surfaced]
+    surfaced = [
+        sf
+        for sf in scored_findings
+        if sf.surfaced and not getattr(sf, "baselined", False)
+    ]
     if surfaced:
         blocks.append({"type": "divider"})
         blocks.append(
@@ -587,7 +626,7 @@ def post_slack_message(
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": f"*Top Surfaced Compliance Findings ({len(surfaced)} total):*",
+                    "text": f"*Top New Compliance Findings ({len(surfaced)} total):*",
                 },
             }
         )
@@ -647,7 +686,11 @@ def create_jira_issue(
     if not (jira_url and jira_email and jira_api_token and jira_project):
         return
 
-    surfaced = [sf for sf in scored_findings if sf.surfaced]
+    surfaced = [
+        sf
+        for sf in scored_findings
+        if sf.surfaced and not getattr(sf, "baselined", False)
+    ]
     failed_controls = []
     if control_statuses:
         failed_controls = [

@@ -50,7 +50,9 @@ def _finding(
 
 def _entry_from_finding(f: Finding) -> BaselineEntry:
     fp = fingerprint(f)
-    method = "primary" if f.evidence and f.evidence.strip() else "fallback"
+    method = (
+        "primary" if (f.evidence and normalize_evidence(f.evidence)) else "fallback"
+    )
     return BaselineEntry(
         fingerprint=fp,
         engine=f.engine,
@@ -98,28 +100,30 @@ def test_fingerprint_changes_when_evidence_changes():
 
 
 # ---------------------------------------------------------------------------
-# 2. Evidence-empty fallback uses line number
+# 2. Evidence-empty fallback: line-agnostic (engine|check_id|file only)
 # ---------------------------------------------------------------------------
 
 
-def test_fingerprint_fallback_uses_line_when_evidence_empty():
-    """When evidence is empty the fallback encodes the line — different lines → different fp."""
+def test_fingerprint_fallback_line_agnostic_empty_evidence():
+    """When evidence is empty the fallback is engine|check_id|file only —
+    different line numbers produce the SAME fingerprint (line is advisory)."""
     f1 = _finding(line=10, evidence="")
     f2 = _finding(line=99, evidence="")
-    assert fingerprint(f1) != fingerprint(f2)
+    assert fingerprint(f1) == fingerprint(f2)
 
 
-def test_fingerprint_fallback_uses_line_when_evidence_blank():
-    """Whitespace-only evidence is treated as empty (fallback path)."""
+def test_fingerprint_fallback_line_agnostic_blank_evidence():
+    """Whitespace-only evidence normalises to empty (fallback path); line is
+    not part of the key so different lines still match."""
     f1 = _finding(line=10, evidence="   ")
     f2 = _finding(line=20, evidence="   ")
-    assert fingerprint(f1) != fingerprint(f2)
+    assert fingerprint(f1) == fingerprint(f2)
 
 
-def test_fingerprint_fallback_same_line_is_stable():
-    """Fallback fingerprint is deterministic: same line → same fingerprint."""
+def test_fingerprint_fallback_is_deterministic():
+    """Fallback fingerprint is deterministic: same engine/check_id/file → same fp."""
     f1 = _finding(line=42, evidence="")
-    f2 = _finding(line=42, evidence="")
+    f2 = _finding(line=99, evidence="")  # different line, still matches
     assert fingerprint(f1) == fingerprint(f2)
 
 
@@ -299,10 +303,12 @@ def test_match_after_save_load_roundtrip(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_normalize_evidence_strips_numbers():
-    assert "line " in normalize_evidence("line 42 in file")
-    # the number is removed
-    assert "42" not in normalize_evidence("line 42 in file")
+def test_normalize_evidence_preserves_digits():
+    """Digits are preserved — security-relevant numerics (ports, CIDR bits) must
+    not be stripped because they discriminate distinct findings."""
+    result = normalize_evidence("port 8080 is open")
+    assert "8080" in result
+    assert "port" in result
 
 
 def test_normalize_evidence_lowercases():

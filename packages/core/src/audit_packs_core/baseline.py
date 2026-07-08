@@ -6,7 +6,7 @@ are suppressed, letting the team focus on *new* regressions.
 
 Fingerprinting strategy
 -----------------------
-Primary fingerprint (used when ``finding.evidence`` is non-empty):
+Primary fingerprint (used when ``finding.evidence`` normalises to non-empty):
 
     sha256(engine|check_id|file|normalize(evidence))
 
@@ -14,13 +14,13 @@ The primary fingerprint is **stable across line drift** — if a developer adds
 blank lines above a finding, the fingerprint does not change, so the baseline
 entry stays valid.
 
-Fallback fingerprint (used when evidence is empty or blank):
+Fallback fingerprint (used when evidence is absent or normalises to empty):
 
-    sha256(engine|check_id|file|str(line))
+    sha256(engine|check_id|file)
 
-The fallback encodes the line number because, without evidence, the line is the
-only signal that distinguishes two different occurrences of the same rule in the
-same file.
+The fallback omits the line number.  Line numbers are advisory metadata only and
+are not used for matching; two blank-evidence occurrences of the same rule in the
+same file are treated as one logical issue for baseline purposes.
 
 Collision note
 --------------
@@ -48,14 +48,15 @@ _SEP = "|"
 
 
 def normalize_evidence(evidence: str) -> str:
-    """Strip standalone integers, then collapse whitespace.
+    """Collapse whitespace and lowercase; preserve all characters including digits.
 
-    Removes decimal integers with 1–6 digits that appear as whole words so that
-    minor reformatting (e.g. a changed line number embedded in a stack trace
-    snippet) does not alter the fingerprint.
+    Digit-stripping was removed because security-relevant numerics (port numbers,
+    CIDR prefix lengths, CVE IDs) are meaningful discriminators — scrubbing them
+    causes distinct findings to share a fingerprint.  Line-drift stability is
+    achieved by excluding ``finding.line`` from the primary key, not by
+    modifying the evidence text.
     """
-    s = re.sub(r"\b\d{1,6}\b", "", evidence)
-    return re.sub(r"\s+", " ", s).strip().lower()
+    return re.sub(r"\s+", " ", evidence).strip().lower()
 
 
 # ---------------------------------------------------------------------------
@@ -66,17 +67,18 @@ def normalize_evidence(evidence: str) -> str:
 def fingerprint(finding: Finding) -> str:
     """Return a 64-character hex SHA-256 fingerprint for *finding*.
 
-    Uses the primary strategy (evidence-based) when ``finding.evidence`` is
-    non-empty after stripping whitespace; falls back to line-based otherwise.
+    Uses the primary strategy (evidence-based) when ``finding.evidence``
+    normalises to a non-empty string; falls back to engine|check_id|file
+    otherwise.  The line number is never included — it is advisory metadata
+    only and must not affect matching.
     """
     parts = [finding.engine, finding.check_id, finding.file]
 
-    if finding.evidence and finding.evidence.strip():
+    norm = normalize_evidence(finding.evidence) if finding.evidence else ""
+    if norm:
         # Primary: stable across line drift
-        parts.append(normalize_evidence(finding.evidence))
-    else:
-        # Fallback: line number is the only discriminator
-        parts.append(str(finding.line))
+        parts.append(norm)
+    # else: fallback uses engine|check_id|file only — line is advisory
 
     raw = _SEP.join(parts).encode()
     return hashlib.sha256(raw).hexdigest()
@@ -194,8 +196,9 @@ def save(baseline: Baseline, path: pathlib.Path) -> None:
     """Write *baseline* to *path* atomically (tmp → rename).
 
     The file is always valid JSON on disk — a crash mid-write cannot leave a
-    partially-written file.
+    partially-written file.  Parent directories are created automatically.
     """
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(_baseline_to_dict(baseline), indent=2), encoding="utf-8")
     tmp.rename(path)

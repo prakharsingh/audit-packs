@@ -319,3 +319,87 @@ def test_count_line_shows_new_format_when_baseline_provided_no_baselined():
     assert "new" in summary
     assert "surfaced" not in summary
     assert "baselined (pre-existing)" in summary
+
+
+# ---------------------------------------------------------------------------
+# Test 5: Safety valve — gate-retained baselined findings appear in Findings
+# ---------------------------------------------------------------------------
+
+
+def test_gate_retained_critical_appears_in_findings_section():
+    """A baselined critical finding is NOT excused when baseline_gate_severity='critical'
+    — it must appear under '### Findings' (not under 'Baselined / pre-existing')
+    so reviewers see it is still gating the PR."""
+    scored = [
+        _scored_finding(
+            surfaced=True,
+            baselined=True,
+            severity="critical",
+            message="Critical pre-existing finding",
+        ),
+    ]
+    baseline = _make_baseline()
+    summary = build_summary_comment(
+        scored,
+        threshold=0.70,
+        weights=DEFAULT_WEIGHTS,
+        baseline=baseline,
+        baseline_gate_severity="critical",
+    )
+    # Must appear under Findings (still gates)
+    assert "### Findings" in summary
+    assert "Critical pre-existing finding" in summary
+    # Safety-valve annotation must be present
+    assert "Safety valve" in summary or "safety valve" in summary
+    # Must NOT appear in the Baselined section header (it's retained, not excused)
+    # The baselined section may still render with 0 excused entries.
+
+
+def test_gate_retained_finding_not_in_baselined_section():
+    """A gate-retained (safety-valve) critical is kept out of 'Baselined / pre-existing'
+    — it should not be counted as excused."""
+    scored = [
+        _scored_finding(
+            surfaced=True,
+            baselined=True,
+            severity="critical",
+            message="RETAINED finding",
+        ),
+    ]
+    baseline = _make_baseline()
+    summary = build_summary_comment(
+        scored,
+        threshold=0.70,
+        weights=DEFAULT_WEIGHTS,
+        baseline=baseline,
+        baseline_gate_severity="critical",
+    )
+    # Baselined section shows 0 excused entries (the critical is retained)
+    assert "Baselined / pre-existing (0)" in summary
+    # The finding appears in ### Findings, not in the baselined table
+    assert "RETAINED finding" in summary
+
+
+def test_below_threshold_baselined_still_excused_when_gate_severity_set():
+    """A baselined 'low' finding is still excused even when baseline_gate_severity='critical'
+    — only findings at/above the threshold are retained."""
+    scored = [
+        _scored_finding(
+            surfaced=True,
+            baselined=True,
+            severity="low",
+            message="Low pre-existing finding",
+        ),
+    ]
+    baseline = _make_baseline()
+    summary = build_summary_comment(
+        scored,
+        threshold=0.70,
+        weights=DEFAULT_WEIGHTS,
+        baseline=baseline,
+        baseline_gate_severity="critical",
+    )
+    # Low finding is excused → appears in Baselined, not Findings
+    assert "### Findings" not in summary
+    assert "Baselined / pre-existing" in summary
+    assert "Low pre-existing finding" in summary

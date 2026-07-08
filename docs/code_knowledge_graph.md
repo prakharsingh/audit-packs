@@ -49,6 +49,7 @@ graph TD
     cli --> redact
     cli --> report
     cli --> trust
+    confidence --> baseline
     confidence --> models
     confidence --> redact
     coverage --> models
@@ -183,19 +184,19 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 | `_driver_version` | L16 |  | — |
 | `_finding_body` | L43 |  | Render a single surfaced ScoredFinding as a Markdown block. |
 | `build_summary_comment` | L73 |  | Build the single updatable PR summary comment for this run. |
-| `gate_failed` | L203 |  | — |
-| `build_coverage_matrix` | L210 |  | Build a human-readable control coverage matrix. |
-| `_coverage_md` | L246 |  | — |
-| `_coverage_counts` | L286 |  | — |
-| `_coverage_html_table` | L298 |  | — |
-| `_coverage_html_document` | L317 |  | — |
-| `build_sarif` | L397 |  | Build an aggregate SARIF document from ControlFindings. |
-| `write_job_summary` | L456 |  | Append *content* to the GitHub Actions job summary file. |
-| `upsert_summary_comment` | L483 |  | Create or update the audit-packs summary issue comment on a PR. |
-| `post_slack_message` | L550 |  | Post summary and finding alerts to Slack webhook. |
-| `create_jira_issue` | L637 |  | Create a Jira issue for compliance scan failure. |
-| `render_trust_section` | L731 |  | Markdown audit trail of repo-config trust decisions for this run. |
-| `build_compact_coverage_summary` | L747 |  | Build a compact, notification-friendly summary of control coverage. |
+| `gate_failed` | L238 |  | — |
+| `build_coverage_matrix` | L245 |  | Build a human-readable control coverage matrix. |
+| `_coverage_md` | L281 |  | — |
+| `_coverage_counts` | L321 |  | — |
+| `_coverage_html_table` | L333 |  | — |
+| `_coverage_html_document` | L352 |  | — |
+| `build_sarif` | L432 |  | Build an aggregate SARIF document from ControlFindings. |
+| `write_job_summary` | L491 |  | Append *content* to the GitHub Actions job summary file. |
+| `upsert_summary_comment` | L518 |  | Create or update the audit-packs summary issue comment on a PR. |
+| `post_slack_message` | L585 |  | Post summary and finding alerts to Slack webhook. |
+| `create_jira_issue` | L676 |  | Create a Jira issue for compliance scan failure. |
+| `render_trust_section` | L774 |  | Markdown audit trail of repo-config trust decisions for this run. |
+| `build_compact_coverage_summary` | L790 |  | Build a compact, notification-friendly summary of control coverage. |
 
 **Internal imports:** `audit_packs_core.models`
 
@@ -244,20 +245,20 @@ Returns AdjudicationResult with float confidence scores.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `ScoreComponents` | L19 | — | — |
-| `ScoredFinding` | L29 | — | — |
+| `ScoreComponents` | L20 | — | — |
+| `ScoredFinding` | L30 | — | — |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `score_finding` | L39 |  | — |
-| `apply_confidence_gate` | L54 |  | — |
-| `redact_scored_findings` | L81 |  | The redaction chokepoint: evidence, message, and rationale are all redacted |
-| `get_historical_precision` | L116 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
-| `update_precision` | L125 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
-| `control_severity_score` | L135 |  | — |
+| `score_finding` | L43 |  | — |
+| `apply_confidence_gate` | L58 |  | — |
+| `redact_scored_findings` | L85 |  | The redaction chokepoint: evidence, message, and rationale are all redacted |
+| `get_historical_precision` | L129 |  | Posterior mean of Beta(alpha, beta). Default prior: alpha=4, beta=1 → 0.8. |
+| `update_precision` | L138 |  | Confirm a TP: increment alpha. Creates entry with alpha=5, beta=1 if absent. |
+| `control_severity_score` | L148 |  | — |
 
-**Internal imports:** `audit_packs_core.models`, `audit_packs_core.redact`
+**Internal imports:** `audit_packs_core.baseline`, `audit_packs_core.models`, `audit_packs_core.redact`
 
 ---
 
@@ -271,7 +272,7 @@ are suppressed, letting the team focus on *new* regressions.
 
 Fingerprinting strategy
 -----------------------
-Primary fingerprint (used when ``finding.evidence`` is non-empty):
+Primary fingerprint (used when ``finding.evidence`` normalises to non-empty):
 
     sha256(engine|check_id|file|normalize(evidence))
 
@@ -279,13 +280,13 @@ The primary fingerprint is **stable across line drift** — if a developer adds
 blank lines above a finding, the fingerprint does not change, so the baseline
 entry stays valid.
 
-Fallback fingerprint (used when evidence is empty or blank):
+Fallback fingerprint (used when evidence is absent or normalises to empty):
 
-    sha256(engine|check_id|file|str(line))
+    sha256(engine|check_id|file)
 
-The fallback encodes the line number because, without evidence, the line is the
-only signal that distinguishes two different occurrences of the same rule in the
-same file.
+The fallback omits the line number.  Line numbers are advisory metadata only and
+are not used for matching; two blank-evidence occurrences of the same rule in the
+same file are treated as one logical issue for baseline purposes.
 
 Collision note
 --------------
@@ -296,22 +297,22 @@ should treat such findings as one logical issue for baseline purposes.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `BaselineEntry` | L91 | — | — |
-| `Baseline` | L109 | — | — |
+| `BaselineEntry` | L93 | — | — |
+| `Baseline` | L111 | — | — |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `normalize_evidence` | L50 |  | Strip standalone integers, then collapse whitespace. |
-| `fingerprint` | L66 |  | Return a 64-character hex SHA-256 fingerprint for *finding*. |
-| `_entry_to_dict` | L124 |  | — |
-| `_entry_from_dict` | L137 |  | — |
-| `_baseline_to_dict` | L150 |  | — |
-| `_baseline_from_dict` | L160 |  | — |
-| `load` | L175 |  | Read a baseline JSON file and return a :class:`Baseline`. |
-| `save` | L193 |  | Write *baseline* to *path* atomically (tmp → rename). |
-| `match` | L209 |  | Return ``True`` if *finding*'s fingerprint appears in *baseline*. |
-| `stale_entries` | L215 |  | Return entries in *baseline* that have no matching current finding. |
+| `normalize_evidence` | L50 |  | Collapse whitespace and lowercase; preserve all characters including digits. |
+| `fingerprint` | L67 |  | Return a 64-character hex SHA-256 fingerprint for *finding*. |
+| `_entry_to_dict` | L126 |  | — |
+| `_entry_from_dict` | L139 |  | — |
+| `_baseline_to_dict` | L152 |  | — |
+| `_baseline_from_dict` | L162 |  | — |
+| `load` | L177 |  | Read a baseline JSON file and return a :class:`Baseline`. |
+| `save` | L195 |  | Write *baseline* to *path* atomically (tmp → rename). |
+| `match` | L212 |  | Return ``True`` if *finding*'s fingerprint appears in *baseline*. |
+| `stale_entries` | L218 |  | Return entries in *baseline* that have no matching current finding. |
 
 **Internal imports:** `audit_packs_core.models`
 

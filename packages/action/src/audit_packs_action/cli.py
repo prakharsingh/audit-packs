@@ -2162,6 +2162,18 @@ def main() -> int:
         )
         return 2
 
+    # Validate --baseline-gate-severity.  argparse enforces choices= on argv
+    # values only; the env-derived default bypasses that check.
+    _raw_bgs = args.baseline_gate_severity.strip().lower()
+    if _raw_bgs and _raw_bgs not in SEVERITIES:
+        print(
+            f"Error: BASELINE_GATE_SEVERITY='{args.baseline_gate_severity}' is not valid. "
+            f"Must be one of: {', '.join(SEVERITIES)} (or empty to excuse all).",
+            file=sys.stderr,
+        )
+        return 2
+    args.baseline_gate_severity = _raw_bgs
+
     weights = DEFAULT_WEIGHTS
     score_weights_env = os.environ.get("SCORE_WEIGHTS", "")
     if score_weights_env:
@@ -2203,6 +2215,10 @@ def main() -> int:
     baseline = None
     if args.baseline_file:
         baseline_path = pathlib.Path(args.baseline_file)
+        # Resolve relative paths against the workspace root, matching how other
+        # path inputs (precision.json, packs-dir, etc.) are resolved.
+        if not baseline_path.is_absolute():
+            baseline_path = pathlib.Path(workspace) / baseline_path
         if baseline_path.exists():
             from audit_packs_core.baseline import load as load_baseline
 
@@ -2330,7 +2346,11 @@ def main() -> int:
             baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
             new_scored = []
             for sf in scored:
-                fp = _fp(sf.result.control_finding.finding)
+                # Use the pre-redaction fingerprint stored by redact_scored_findings.
+                # Falling back to _fp() is safe for non-redact engines where
+                # evidence is unchanged, but for gitleaks the redacted placeholder
+                # hashes differently and would never match the raw baseline entry.
+                fp = sf.baseline_fingerprint or _fp(sf.result.control_finding.finding)
                 if fp in baseline_fps:
                     sf = replace(
                         sf,
@@ -2339,11 +2359,11 @@ def main() -> int:
                     )
                 new_scored.append(sf)
             scored = new_scored
-            # Stale entries: baseline entries with no matching current finding.
-            # Use all findings from the scored set (best-effort — includes only
-            # diff-filtered findings in diff-only mode).
-            diff_findings = [sf.result.control_finding.finding for sf in scored]
-            stale = _stale_entries(diff_findings, baseline)
+            # Stale entries are only meaningful when the full finding set is
+            # available (scan_mode "full" or "both").  In diff-only mode the
+            # scored set covers just the changed files; reporting those as
+            # "resolved" would falsely declare untouched-file debt as fixed.
+            # Stale computation for full/both is handled after assess() below.
         new_count = sum(1 for sf in scored if sf.surfaced and not sf.baselined)
         baselined_count = sum(1 for sf in scored if sf.surfaced and sf.baselined)
         surfaced_count = new_count + baselined_count
@@ -2351,8 +2371,7 @@ def main() -> int:
         if baseline is not None:
             print(
                 f"[audit-packs] {new_count} new finding(s) (gated), "
-                f"{baselined_count} baselined (pre-existing), "
-                f"{len(stale)} baseline {'entry' if len(stale) == 1 else 'entries'} resolved",
+                f"{baselined_count} baselined (pre-existing)",
                 flush=True,
             )
         summary = build_summary_comment(
@@ -2360,7 +2379,8 @@ def main() -> int:
             threshold=threshold,
             weights=weights,
             baseline=baseline,
-            stale=stale,
+            stale=[],  # stale entries not computed in diff mode (subset scan)
+            baseline_gate_severity=args.baseline_gate_severity,
         )
 
         if not repo:
@@ -2476,6 +2496,17 @@ def main() -> int:
                 gated_cfs = _filter_full_gate(
                     all_cfs, baseline_fps, args.baseline_gate_severity
                 )
+                # Stale detection: full path sees the complete finding set, so
+                # "resolved" is meaningful here.  Raw findings (not redacted) are
+                # used because _filter_full_gate also fingerprints raw all_cfs.
+                stale = _stale_entries([cf.finding for cf in all_cfs], baseline)
+                if stale:
+                    print(
+                        f"[audit-packs] {len(stale)} baseline "
+                        f"{'entry' if len(stale) == 1 else 'entries'} resolved "
+                        f"(run 'audit-packs baseline' to refresh)",
+                        flush=True,
+                    )
             else:
                 gated_cfs = all_cfs
             if gate_failed(gated_cfs, fail_on):
@@ -2490,6 +2521,7 @@ def main() -> int:
                 weights=weights,
                 baseline=baseline,
                 stale=stale,
+                baseline_gate_severity=args.baseline_gate_severity,
             )
         elif control_statuses:
             summary_text = build_compact_coverage_summary(control_statuses)
