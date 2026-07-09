@@ -11,7 +11,6 @@ from audit_packs_core.models import (
 )
 from audit_packs_action.report import (
     AUDIT_PACKS_MARKER,
-    build_comments,
     build_summary_comment,
     gate_failed,
     build_coverage_matrix,
@@ -90,7 +89,11 @@ def _scored_finding(
     )
 
 
-def test_build_comments_one_per_finding_with_control_tag():
+def test_build_summary_comment_finding_has_control_tag():
+    """Ported from the removed review-comment builder: each surfaced finding is rendered with its
+    framework/control tag (upper-cased framework + control id) in the body."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
     scored = [
         _scored_finding(
             framework="nist-800-53",
@@ -99,15 +102,9 @@ def test_build_comments_one_per_finding_with_control_tag():
             message="no encryption",
         )
     ]
-    comments = build_comments(scored)
-    assert len(comments) == 1
-    c = comments[0]
-    assert c["path"] == "main.tf"
-    assert c["line"] == 11
-    assert c["side"] == "RIGHT"
-    assert "nist-800-53" in c["body"].lower()
-    assert "SC-13" in c["body"]
-    assert "encrypted = false" in c["body"]
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "NIST-800-53" in summary  # _finding_body upper-cases the framework
+    assert "SC-13" in summary
 
 
 def test_gate_failed_respects_threshold():
@@ -444,39 +441,45 @@ def test_write_job_summary_survives_unwritable_path(tmp_path, capsys):
 # --- Task 9: Report Extension Tests ---
 
 
-def test_build_comments_includes_framework_and_control():
-    scored = [_scored_finding()]
-    comments = build_comments(scored)
-    assert len(comments) == 1
-    assert "GDPR" in comments[0]["body"] or "gdpr" in comments[0]["body"].lower()
-    assert "Art-32-a" in comments[0]["body"]
+def test_build_summary_comment_finding_includes_score_percentage():
+    """Ported from the removed review-comment builder: each finding shows a percentage score."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
 
-
-def test_build_comments_includes_score_percentage():
     scored = [_scored_finding(consensus_score=0.87)]
-    comments = build_comments(scored)
-    body = comments[0]["body"]
-    assert "%" in body
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "score:" in summary
+    assert "%" in summary
 
 
-def test_build_comments_includes_score_breakdown():
+def test_build_summary_comment_finding_includes_score_breakdown():
+    """Ported from the removed review-comment builder: the per-finding score breakdown line lists
+    each confidence component."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
     scored = [_scored_finding()]
-    comments = build_comments(scored)
-    body = comments[0]["body"]
-    assert "rule" in body and "evidence" in body and "consensus" in body
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "Score breakdown" in summary
+    assert "rule" in summary and "evidence" in summary and "consensus" in summary
 
 
-def test_build_comments_includes_rationale():
+def test_build_summary_comment_finding_includes_rationale():
+    """Ported from the removed review-comment builder: the adjudication rationale is rendered."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
     scored = [_scored_finding()]
-    comments = build_comments(scored)
-    body = comments[0]["body"]
-    assert "GDPR Art. 32(a)" in body
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "GDPR Art. 32(a)" in summary
 
 
-def test_build_comments_excludes_suppressed():
+def test_build_summary_comment_excludes_suppressed_from_findings():
+    """Ported from the removed review-comment builder (excludes suppressed): a suppressed-only run
+    renders no per-finding detail section — its evidence/rationale never appear."""
+    from audit_packs_ai.confidence import DEFAULT_WEIGHTS
+
     scored = [_scored_finding(surfaced=False)]
-    comments = build_comments(scored)
-    assert comments == []
+    summary = build_summary_comment(scored, threshold=0.70, weights=DEFAULT_WEIGHTS)
+    assert "### Findings" not in summary
+    assert "Score breakdown" not in summary
 
 
 def test_build_summary_comment_contains_framework_row():

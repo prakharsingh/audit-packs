@@ -32,7 +32,9 @@ pip install audit-packs-core
 | `audit_packs_core.models` | `Finding`, `ControlFinding`, `ControlStatus`, `AdjudicationResult` | Core compliance structures and type schemas. |
 | `audit_packs_core.normalize` | `sarif_to_findings()`, `extract_rule_confidences()` | Standardizes engine-specific SARIF JSON outputs into standard Finding instances. |
 | `audit_packs_core.diff` | `parse_unified_diff()` | Compares line numbers between refs to filter PR-changed lines. |
-| `audit_packs_core.dataflow` | `extract_data_flows()`, `flow_confidence()` | Tracks source-to-sink data flow dependencies (Python/YAML/HCL). |
+| `audit_packs_core.dataflow` | `extract_data_flows()`, `flow_confidence()` | Tracks source-to-sink data flow dependencies (Python/YAML/HCL/JSON). |
+| `audit_packs_core.trust` | `TrustPolicy`, `repo_config_allowed()` | Repo-config trust gate: controls whether workspace-supplied AST rules, scanner plugins, and model configs are honored (requires `AUDIT_ALLOW_REPO_CONFIG` opt-in). |
+| `audit_packs_core.redact` | `redact_evidence()`, `mask_evidence()`, `add_masked_engine()` | Single chokepoint for redacting secrets from evidence strings before any output sink. |
 
 ---
 

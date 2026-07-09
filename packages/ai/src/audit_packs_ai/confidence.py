@@ -2,6 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from audit_packs_core.models import AdjudicationResult, AdjudicationMode
 from audit_packs_core.redact import redact_evidence
+from audit_packs_core.baseline import fingerprint as _baseline_fingerprint
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     "rule": 0.20,
@@ -32,6 +33,11 @@ class ScoredFinding:
     finding_score: float
     surfaced: bool
     suppression_reason: str
+    baselined: bool = False
+    baseline_reason: str = ""
+    baseline_fingerprint: str = (
+        ""  # raw pre-redaction fingerprint; set by redact_scored_findings
+    )
 
 
 def score_finding(
@@ -83,12 +89,21 @@ def redact_scored_findings(scored: list[ScoredFinding]) -> list[ScoredFinding]:
     ``finding.message`` is redacted because scanners occasionally echo the matched
     secret in the message field.  ``result.rationale`` is redacted because the LLM
     produces it from raw (pre-redaction) evidence and may repeat the secret verbatim.
+
+    The raw (pre-redaction) fingerprint is captured here and stored on each
+    ``ScoredFinding`` as ``baseline_fingerprint``.  The diff-path baseline gate must
+    compare raw fingerprints — redaction for secret engines (gitleaks) is
+    non-idempotent, so fingerprinting after redaction would never match a baseline
+    that was generated from raw findings.
     """
     out = []
     for sf in scored:
         cf = sf.result.control_finding
         f = cf.finding
         engine = f.engine
+
+        # Capture raw fingerprint BEFORE any evidence is changed.
+        raw_fp = _baseline_fingerprint(f)
 
         red_evidence = redact_evidence(engine, f.evidence)
         red_message = redact_evidence(engine, f.message) if f.message else f.message
@@ -107,7 +122,7 @@ def redact_scored_findings(scored: list[ScoredFinding]) -> list[ScoredFinding]:
         elif red_rationale != sf.result.rationale:
             result2 = replace(sf.result, rationale=red_rationale)
             sf = replace(sf, result=result2)
-        out.append(sf)
+        out.append(replace(sf, baseline_fingerprint=raw_fp))
     return out
 
 

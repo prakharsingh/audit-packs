@@ -27,7 +27,7 @@ Welcome. This guide takes you from zero to a running test suite and a clear ment
 3. Filters findings to only the lines that changed in the PR.
 4. Maps each surviving finding to a compliance control (e.g. `CKV_AWS_19` → NIST SC-13 "Cryptographic Protection").
 5. Optionally adjudicates findings through a multi-model AI ensemble to reduce false positives.
-6. Posts inline PR review comments that name the failing control, not just the scanner rule.
+6. Upserts a single PR summary comment that names the failing controls, not just the scanner rules.
 7. Exits with code 1 if any finding meets or exceeds the configured severity gate.
 
 In full-scan mode it also emits an OSCAL `assessment-results` JSON, a Markdown/HTML coverage matrix, and an aggregate SARIF file for GitHub code scanning.
@@ -42,11 +42,11 @@ Supported frameworks: NIST 800-53, SOC 2, GDPR, HIPAA, ISO 27001, PCI-DSS, FedRA
 
 | Requirement | Version | Notes |
 |---|---|---|
-| Python | 3.11+ | `python3 --version` to check |
+| Python | 3.11.4+ | `python3 --version` to check |
 | git | any recent | needed by the diff path at test time |
 | Docker | any recent | only needed to build/run the action image |
 
-You do not need Checkov or Semgrep installed globally. The dev install (step 3) puts them on the `.venv/bin` PATH.
+`uv sync` does **not** install Checkov or Semgrep. Install them separately after activating the venv (`uv pip install checkov semgrep`), or use `pipx inject` in Option B. Missing scanners are skipped with a warning at runtime.
 
 ---
 
@@ -61,6 +61,9 @@ cd audit-packs
 
 # Install all workspace packages editably + dev deps in one step
 uv sync
+
+# Activate the virtual environment (or prefix commands with `uv run`)
+source .venv/bin/activate
 
 # Verify the CLI entry point works
 audit-packs --help
@@ -147,8 +150,8 @@ engines + agents
     → map_findings()            [packs.py — (engine, check_id) → control]
     → adjudicate()              [adjudicate.py — AI ensemble, if enabled]
     → apply_confidence_gate()   [confidence.py]
-    → build_comments()          [report.py]
-    → post_review()             [report.py — GitHub API]
+    → build_summary_comment()   [report.py]
+    → upsert_summary_comment()  [report.py — GitHub issue-comments API]
     → gate_failed()             [report.py — exit 1 if gate trips]
 ```
 
@@ -181,7 +184,7 @@ Every finding is scored on six signals before the gate is applied:
 | Control severity | 0.10 |
 | Historical precision | 0.10 |
 
-The default threshold is 0.70. Findings below it are suppressed when `ADJUDICATION_MODE=enforce`. Historical precision is tracked per engine+check_id in `.audit-cache/precision.json`.
+The default threshold is 0.70. Findings below it are suppressed when `ADJUDICATION_MODE=enforce`. Historical precision is tracked per `check_id:framework` in `.audit-cache/precision.json`.
 
 ### AI adjudication (optional)
 
@@ -211,11 +214,12 @@ Set `ADJUDICATION_MODE=off` to make zero LLM calls. This is the default.
 ```
 packages/
   core/src/audit_packs_core/
-    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult,
-                    ScoredFinding (frozen dataclasses); enums; SEVERITIES
+    models.py       Finding, ControlFinding, ControlStatus, AdjudicationResult — all frozen dataclasses; enums; SEVERITIES
     diff.py         parse_unified_diff() → {file: set[line]}
     normalize.py    sarif_to_findings(); extract_rule_confidences()
     dataflow.py     extract_data_flows() (Python/HCL/YAML); flow_confidence()
+    redact.py       redact_evidence(); mask_evidence() — secret-aware field redaction
+    trust.py        TrustPolicy; TrustDecision; repo_config_allowed() — workspace trust gate
 
   mapping/src/audit_packs_mapping/
     packs.py        load_pack(); map_findings(); iter_controls()
@@ -237,11 +241,12 @@ packages/
                     DEFAULT_WEIGHTS; historical precision helpers
 
   action/src/audit_packs_action/
-    engines.py      CheckovEngine / SemgrepEngine / CodeQLEngine (async);
-                    ASTEngine (in-process AST visitors); run_git_diff()
-    report.py       build_comments(); build_summary_comment(); gate_failed();
+    engines.py      CheckovEngine / SemgrepEngine / CodeQLEngine / TrivyEngine /
+                    TfsecEngine / GitleaksEngine (async subprocess); ASTEngine /
+                    DeclarativeEngine (in-process); run_git_diff()
+    report.py       build_summary_comment(); gate_failed();
                     build_coverage_matrix(md/html); build_sarif();
-                    post_review() [GitHub IO]; write_job_summary()
+                    upsert_summary_comment() [GitHub IO]; write_job_summary()
     cli.py          analyze() + assess() + main() — env-driven orchestrator
 
 packs/
@@ -278,7 +283,7 @@ Network and subprocess I/O are confined to exactly five modules:
 | `engines.py` | Spawns Checkov/Semgrep/CodeQL subprocesses; calls `git diff` |
 | `evidence.py` | GitHub PR context API |
 | `adjudicate.py` | LLM provider HTTP APIs |
-| `report.py` | GitHub review API |
+| `report.py` | GitHub issue-comments API + Slack webhook + Jira REST |
 | `cli.py` | Spawns `git diff` (diff scanning); `urllib.request.urlopen` for pack install |
 
 Every other module — `normalize`, `diff`, `packs`, `dataflow`, `confidence`, `coverage`, `oscal` — is pure Python. You can test them without any network access, installed tools, or API keys.
@@ -321,15 +326,17 @@ crosswalk: nist-800-53
 controls:
   - id: MF-1.1
     title: Encryption at rest
-    maps_to: SC-13
+    maps_to: [SC-13]
 
   - id: MF-1.2
     title: Transmission security
-    maps_to: SC-8
+    maps_to: [SC-8]
 
   # Governance controls with no IaC-observable checks use assessment: manual
   - { id: MF-2.1, title: Policy review, assessment: manual }
 ```
+
+> **Note:** `maps_to` must be a list — a bare scalar string iterates character-by-character at runtime and maps to nothing (even though `pack validate` silently wraps scalars and passes).
 
 ### Step-by-step: add a crosswalk pack
 
@@ -361,12 +368,17 @@ controls:
 
 ### Pack validation rules
 
-`load_pack()` in `packs.py` enforces these requirements and raises `ValueError` if they are not met:
+`load_pack()` in `packs.py` enforces only one requirement:
 
-- Top-level key `framework` (or `id`) **and** `controls` must be present; `load_pack()` raises `ValueError` if either is missing. `title`, `crosswalk`, and `schema_version` are conventional but not enforced by the loader.
-- Crosswalk packs must set `crosswalk: nist-800-53`.
-- Each control with `maps_to` must reference control IDs that exist in the NIST pack.
-- Severity vocabulary is fixed: `low`, `medium`, `high`, `critical`.
+- Top-level key `framework` (or `id`) **and** `controls` must be present; `load_pack()` raises `ValueError` if either is missing. `title`, `crosswalk`, and `schema_version` are conventional but not loader-enforced.
+
+`audit-packs pack validate` (`cli.py`) adds further checks:
+
+- `schema_version`, `framework`, `title`, and `controls` must all be present as top-level keys; any missing key is a hard error that aborts validation (cli.py:1206–1213).
+- If the `crosswalk` key is present, its value should be `nist-800-53`; any other value produces a warning (not an error) — the key itself is optional (cli.py:1221–1226).
+- Each control's `maps_to` IDs are verified against the NIST pack; unknown IDs are reported as validation errors. At runtime, however, unknown `maps_to` IDs silently resolve to zero findings — `map_findings()` calls `canon_checks.get(nist_id, [])` and simply returns nothing for unrecognised IDs.
+
+Severity vocabulary (`low`, `medium`, `high`, `critical`) is a project convention; neither `load_pack()` nor `pack validate` rejects invalid values.
 
 ---
 
@@ -387,6 +399,7 @@ docker run --rm \
   -e SCAN_MODE=diff \
   -e ADJUDICATION_MODE=off \
   -e GITHUB_TOKEN=<your-token> \
+  -e GITHUB_REPOSITORY=owner/repo \
   -e PR_NUMBER=<pr-number> \
   -e BASE_REF=origin/main \
   -v "$(pwd):/github/workspace" \
@@ -484,7 +497,7 @@ These rules exist to keep the project maintainable and the test suite fast. Plea
 
 **Detection agents also emit SARIF.** The framework agents in `agents.py` implement `DetectionAgent.detect() → SARIF dict`. They follow the same contract as the scanner engines. This is enforced by the `DetectionAgent` ABC.
 
-**Diff-filtered only on the diff path.** The severity gate and inline PR comments cover only lines added or changed in the PR. Full-scan findings do not trigger the gate and are not posted as inline comments.
+**Diff-filtered only on the diff path.** The severity gate and the PR summary comment cover only lines added or changed in the PR. Full-scan findings do not trigger the gate and are not included in the summary comment.
 
 **I/O is confined.** The five I/O modules listed in the [module boundaries](#module-boundaries-and-io) section are the only places that make network calls or spawn subprocesses. Keep it that way.
 

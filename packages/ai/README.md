@@ -24,7 +24,7 @@ pip install audit-packs-ai
 
 To install with full LLM SDK dependencies (for OpenAI, Anthropic, and Google APIs):
 ```bash
-pip install audit-packs-ai[ai]
+pip install 'audit-packs-ai[ai]'
 ```
 
 ---
@@ -57,7 +57,7 @@ The engine scores compliance findings by weighting six distinct telemetry signal
 
 | Module | Key API Exports | Description |
 |---|---|---|
-| `audit_packs_ai.adjudicate` | `run_ensemble_adjudication()` | Executes the multi-agent LLM debate routing. |
+| `audit_packs_ai.adjudicate` | `adjudicate()`, `load_model_config()` | Executes the multi-agent LLM debate for one ControlFinding; loads and validates the model routing config. |
 | `audit_packs_ai.confidence` | `score_finding()`, `apply_confidence_gate()` | Evaluates composite confidence scores and filters findings. |
 
 ---

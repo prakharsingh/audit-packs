@@ -14,6 +14,7 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.
 from __future__ import annotations
 
 import os
+import pathlib
 import sys
 import itertools
 import threading
@@ -21,7 +22,7 @@ import time
 from dataclasses import replace
 
 from audit_packs_ai.adjudicate import AdjudicationMode
-from audit_packs_core.models import SEVERITIES
+from audit_packs_core.models import SEVERITIES, severity_rank
 from audit_packs_action.engines import (
     run_git_diff,
 )
@@ -39,12 +40,64 @@ from audit_packs_action.report import (
     write_job_summary,
 )
 from audit_packs_core.trust import TrustPolicy, repo_config_allowed, _TRUTHY
+from audit_packs_core.baseline import (
+    fingerprint as _fp,
+    stale_entries as _stale_entries,
+)
 
 import logging
 
 log = logging.getLogger(__name__)
 
 _VALID_SCAN_MODES = ("diff", "full", "both")
+
+
+def _exceeds_gate_severity(severity: str, baseline_gate_severity: str) -> bool:
+    """Return True if this finding's severity meets/exceeds the safety valve threshold.
+
+    If baseline_gate_severity is empty, always returns False (excuse all baselined
+    findings from the gate regardless of severity).
+    """
+    if not baseline_gate_severity:
+        return False
+    return severity_rank(severity) >= severity_rank(baseline_gate_severity)
+
+
+def _filter_diff_gate(scored: list, baseline_gate_severity: str) -> list:
+    """Return the ControlFindings that pass the diff-path severity gate.
+
+    Surfaced findings that are baselined are excused unless their severity
+    meets or exceeds *baseline_gate_severity* (the safety-valve threshold).
+    When baseline_gate_severity is empty, all baselined findings are excused.
+    """
+    return [
+        sf.result.control_finding
+        for sf in scored
+        if sf.surfaced
+        and (
+            not sf.baselined
+            or _exceeds_gate_severity(
+                sf.result.control_finding.finding.severity,
+                baseline_gate_severity,
+            )
+        )
+    ]
+
+
+def _filter_full_gate(
+    all_cfs: list, baseline_fps: frozenset, baseline_gate_severity: str
+) -> list:
+    """Return the ControlFindings that pass the full-path severity gate.
+
+    A finding is excluded from the gate when its fingerprint appears in the
+    baseline AND its severity is below *baseline_gate_severity*.
+    """
+    return [
+        cf
+        for cf in all_cfs
+        if _fp(cf.finding) not in baseline_fps
+        or _exceeds_gate_severity(cf.finding.severity, baseline_gate_severity)
+    ]
 
 
 def _resolve_ast_rules_dir(
@@ -932,7 +985,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # Required for posting PR review inline comments
+      pull-requests: write # Required to post the PR summary comment
 
     steps:
       - name: Checkout Code
@@ -1632,6 +1685,203 @@ def handle_pack_subcommand(args_list: list[str]) -> int:
     return 0
 
 
+def _finding_to_entry(f):
+    """Convert a Finding to a BaselineEntry for baseline serialisation."""
+    from audit_packs_core.baseline import BaselineEntry
+
+    fp = _fp(f)
+    method = "primary" if f.evidence and f.evidence.strip() else "fallback"
+    return BaselineEntry(
+        fingerprint=fp,
+        engine=f.engine,
+        check_id=f.check_id,
+        file=f.file,
+        line=f.line,
+        severity=f.severity,
+        message=f.message,
+        fingerprint_method=method,
+    )
+
+
+def _handle_baseline_subcommand(argv: list[str]) -> int:
+    """Snapshot current workspace findings into a baseline file.
+
+    Runs a full workspace scan (no diff-filter, no LLM adjudication) and writes
+    every unique finding to a JSON baseline file that can later be passed to
+    ``--baseline-file`` to suppress pre-existing debt from the severity gate.
+
+    Example::
+
+        audit-packs baseline --frameworks nist-800-53,soc2 --baseline-file .audit-baseline.json
+    """
+    import argparse
+    import pathlib
+    from datetime import datetime, timezone
+    from audit_packs_core.baseline import (
+        Baseline,
+        save as save_baseline,
+    )
+    from audit_packs_ai.adjudicate import AdjudicationMode as _AdjMode
+
+    parser = argparse.ArgumentParser(
+        prog="audit-packs baseline",
+        description="Snapshot current findings into a baseline file for future suppression.",
+    )
+    parser.add_argument(
+        "--frameworks",
+        default=os.environ.get("FRAMEWORKS", "nist-800-53"),
+        help="Comma-separated framework IDs to evaluate (default: nist-800-53)",
+    )
+    parser.add_argument(
+        "--baseline-file",
+        default=os.environ.get("BASELINE_FILE", ".audit-baseline.json"),
+        help="Output path for the baseline JSON file (default: .audit-baseline.json)",
+    )
+    parser.add_argument(
+        "--packs-dir",
+        default=os.environ.get("PACKS_DIR", "packs"),
+        help="Path to packs directory",
+    )
+    parser.add_argument(
+        "--workspace",
+        default=os.environ.get("GITHUB_WORKSPACE", "."),
+        help="Workspace root to scan",
+    )
+    parser.add_argument(
+        "--rules-path",
+        default=os.environ.get("RULES_PATH", ""),
+        help="Directory containing semgrep rules",
+    )
+    parser.add_argument(
+        "--codeql-sarif",
+        default=os.environ.get("CODEQL_SARIF_DIR", ""),
+        help="Path to directory containing CodeQL SARIF outputs",
+    )
+    parser.add_argument(
+        "--trivy-enabled",
+        action="store_true",
+        default=os.environ.get("TRIVY_ENABLED", "true").lower() == "true",
+        help="Include Trivy findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-trivy-enabled",
+        dest="trivy_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--tfsec-enabled",
+        action="store_true",
+        default=os.environ.get("TFSEC_ENABLED", "true").lower() == "true",
+        help="Include tfsec findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-tfsec-enabled",
+        dest="tfsec_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--gitleaks-enabled",
+        action="store_true",
+        default=os.environ.get("GITLEAKS_ENABLED", "true").lower() == "true",
+        help="Include gitleaks findings in the baseline (default: true)",
+    )
+    parser.add_argument(
+        "--no-gitleaks-enabled",
+        dest="gitleaks_enabled",
+        action="store_false",
+    )
+
+    args = parser.parse_args(argv)
+    workspace = str(pathlib.Path(args.workspace).resolve())
+
+    # Resolve packs_dir (mirrors main() resolution logic)
+    packs_dir = args.packs_dir
+    if not packs_dir or not os.path.exists(packs_dir):
+        candidate = os.path.join(workspace, "packs")
+        if os.path.exists(candidate):
+            packs_dir = candidate
+        else:
+            docker_path = "/app/packs"
+            packs_dir = docker_path if os.path.exists(docker_path) else workspace
+
+    # Resolve rules_path (mirrors main() resolution logic)
+    rules_path = args.rules_path
+    if not rules_path or not os.path.exists(rules_path):
+        candidate = os.path.join(workspace, "rules")
+        if os.path.exists(candidate):
+            rules_path = candidate
+        else:
+            pkg_rules = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "rules"
+            )
+            if os.path.exists(pkg_rules):
+                rules_path = pkg_rules
+            else:
+                docker_rules = "/app/rules"
+                rules_path = docker_rules if os.path.exists(docker_rules) else ""
+
+    try:
+        frameworks = normalize_frameworks(args.frameworks)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    output_path = pathlib.Path(args.baseline_file)
+
+    print(
+        f"[audit-packs baseline] scanning {workspace} for {','.join(frameworks)}…",
+        flush=True,
+    )
+
+    # Run full assess (no diff-filter, no LLM, no adjudication)
+    try:
+        control_statuses = assess(
+            workspace,
+            packs_dir,
+            rules_path,
+            frameworks,
+            adj_mode=_AdjMode.OFF,
+            codeql_sarif_dir=args.codeql_sarif,
+            trivy_enabled=args.trivy_enabled,
+            tfsec_enabled=args.tfsec_enabled,
+            gitleaks_enabled=args.gitleaks_enabled,
+        )
+    except Exception as exc:
+        print(f"[audit-packs baseline] ERROR during scan: {exc}", file=sys.stderr)
+        return 1
+
+    # Collect all unique findings (by fingerprint) across all control statuses
+    seen: set[str] = set()
+    entries = []
+    for cs in control_statuses:
+        for cf in cs.findings:
+            entry = _finding_to_entry(cf.finding)
+            if entry.fingerprint not in seen:
+                seen.add(entry.fingerprint)
+                entries.append(entry)
+
+    from importlib.metadata import version as pkg_version
+
+    try:
+        tool_version = pkg_version("audit-packs")
+    except Exception:
+        tool_version = "unknown"
+
+    baseline = Baseline(
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        frameworks=frameworks,
+        tool_version=tool_version,
+        entries=entries,
+    )
+
+    save_baseline(baseline, output_path)
+    print(
+        f"[audit-packs baseline] wrote {len(entries)} entries to {output_path}",
+        flush=True,
+    )
+    return 0
+
+
 def _write_github_output(pairs: dict) -> None:
     """Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs."""
     path = os.environ.get("GITHUB_OUTPUT")
@@ -1664,6 +1914,8 @@ def main() -> int:
 
     if len(sys.argv) > 1 and sys.argv[1] == "pack":
         return handle_pack_subcommand(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "baseline":
+        return _handle_baseline_subcommand(sys.argv[2:])
     import json as _json
     import argparse
     from audit_packs_ai.adjudicate import load_model_config, AdjudicationMode
@@ -1759,6 +2011,23 @@ def main() -> int:
         "--scanners-dir",
         default=os.environ.get("SCANNERS_DIR"),
         help="Directory containing declarative scanner plugins",
+    )
+    parser.add_argument(
+        "--baseline-file",
+        default=os.environ.get("BASELINE_FILE", ""),
+        help=(
+            "Path to baseline JSON file. Findings matching the baseline are excluded "
+            "from the severity gate and shown as pre-existing in reports."
+        ),
+    )
+    parser.add_argument(
+        "--baseline-gate-severity",
+        default=os.environ.get("BASELINE_GATE_SEVERITY", ""),
+        choices=("", *SEVERITIES),
+        help=(
+            "Baselined findings AT OR ABOVE this severity still gate, even if in baseline. "
+            "Empty (default) = excuse all severities."
+        ),
     )
     parser.add_argument(
         "--init",
@@ -1893,6 +2162,18 @@ def main() -> int:
         )
         return 2
 
+    # Validate --baseline-gate-severity.  argparse enforces choices= on argv
+    # values only; the env-derived default bypasses that check.
+    _raw_bgs = args.baseline_gate_severity.strip().lower()
+    if _raw_bgs and _raw_bgs not in SEVERITIES:
+        print(
+            f"Error: BASELINE_GATE_SEVERITY='{args.baseline_gate_severity}' is not valid. "
+            f"Must be one of: {', '.join(SEVERITIES)} (or empty to excuse all).",
+            file=sys.stderr,
+        )
+        return 2
+    args.baseline_gate_severity = _raw_bgs
+
     weights = DEFAULT_WEIGHTS
     score_weights_env = os.environ.get("SCORE_WEIGHTS", "")
     if score_weights_env:
@@ -1931,6 +2212,29 @@ def main() -> int:
         except Exception:
             pass
 
+    baseline = None
+    if args.baseline_file:
+        baseline_path = pathlib.Path(args.baseline_file)
+        # Resolve relative paths against the workspace root, matching how other
+        # path inputs (precision.json, packs-dir, etc.) are resolved.
+        if not baseline_path.is_absolute():
+            baseline_path = pathlib.Path(workspace) / baseline_path
+        if baseline_path.exists():
+            from audit_packs_core.baseline import load as load_baseline
+
+            try:
+                baseline = load_baseline(baseline_path)
+            except Exception as exc:
+                print(
+                    f"[audit-packs] WARNING: could not load baseline '{baseline_path}': {exc}",
+                    flush=True,
+                )
+        else:
+            print(
+                f"[audit-packs] WARNING: baseline-file '{baseline_path}' not found; suppression disabled",
+                flush=True,
+            )
+
     audit_confirm = os.environ.get("AUDIT_CONFIRM", "")
     if audit_confirm:
         from audit_packs_ai.confidence import update_precision
@@ -1964,6 +2268,7 @@ def main() -> int:
 
     gate_tripped = False
     scored = []
+    stale = []
     control_statuses = []
 
     # ── Local-run header ──────────────────────────────────────────────────────
@@ -2036,9 +2341,47 @@ def main() -> int:
             precomputed_sarif=precomputed_sarif,
             trust_policy=trust_policy,
         )
-        surfaced_count = sum(1 for sf in scored if sf.surfaced)
+        # --- baseline suppression (diff path) ---
+        if baseline is not None:
+            baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+            new_scored = []
+            for sf in scored:
+                # Use the pre-redaction fingerprint stored by redact_scored_findings.
+                # Falling back to _fp() is safe for non-redact engines where
+                # evidence is unchanged, but for gitleaks the redacted placeholder
+                # hashes differently and would never match the raw baseline entry.
+                fp = sf.baseline_fingerprint or _fp(sf.result.control_finding.finding)
+                if fp in baseline_fps:
+                    sf = replace(
+                        sf,
+                        baselined=True,
+                        baseline_reason=f"matched baseline fingerprint {fp[:12]}",
+                    )
+                new_scored.append(sf)
+            scored = new_scored
+            # Stale entries are only meaningful when the full finding set is
+            # available (scan_mode "full" or "both").  In diff-only mode the
+            # scored set covers just the changed files; reporting those as
+            # "resolved" would falsely declare untouched-file debt as fixed.
+            # Stale computation for full/both is handled after assess() below.
+        new_count = sum(1 for sf in scored if sf.surfaced and not sf.baselined)
+        baselined_count = sum(1 for sf in scored if sf.surfaced and sf.baselined)
+        surfaced_count = new_count + baselined_count
         spinner.stop(f"Diff scan complete — {surfaced_count} finding(s) surfaced")
-        summary = build_summary_comment(scored, threshold=threshold, weights=weights)
+        if baseline is not None:
+            print(
+                f"[audit-packs] {new_count} new finding(s) (gated), "
+                f"{baselined_count} baselined (pre-existing)",
+                flush=True,
+            )
+        summary = build_summary_comment(
+            scored,
+            threshold=threshold,
+            weights=weights,
+            baseline=baseline,
+            stale=[],  # stale entries not computed in diff mode (subset scan)
+            baseline_gate_severity=args.baseline_gate_severity,
+        )
 
         if not repo:
             print_local_report(scored, threshold, weights)
@@ -2067,7 +2410,7 @@ def main() -> int:
                 f"{', '.join(missing)} not set; skipping PR summary comment.",
                 file=sys.stderr,
             )
-        surfaced_cfs = [sf.result.control_finding for sf in scored if sf.surfaced]
+        surfaced_cfs = _filter_diff_gate(scored, args.baseline_gate_severity)
         if gate_failed(surfaced_cfs, fail_on):
             gate_tripped = True
 
@@ -2141,16 +2484,44 @@ def main() -> int:
             _output_pairs["sarif-path"] = "audit-packs.sarif"
         _write_github_output(_output_pairs)
 
+        # scan_mode == "both" runs assess() above for coverage reporting, but the
+        # full-path severity gate only fires for scan_mode == "full". In "both"
+        # mode the diff-path gate (applied above) handles PR feedback; the full
+        # path is used for OSCAL/coverage/SARIF artifacts only.
         if scan_mode == "full":
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]
-            if gate_failed(all_cfs, fail_on):
+            # --- baseline suppression (full path) ---
+            if baseline is not None:
+                baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+                gated_cfs = _filter_full_gate(
+                    all_cfs, baseline_fps, args.baseline_gate_severity
+                )
+                # Stale detection: full path sees the complete finding set, so
+                # "resolved" is meaningful here.  Raw findings (not redacted) are
+                # used because _filter_full_gate also fingerprints raw all_cfs.
+                stale = _stale_entries([cf.finding for cf in all_cfs], baseline)
+                if stale:
+                    print(
+                        f"[audit-packs] {len(stale)} baseline "
+                        f"{'entry' if len(stale) == 1 else 'entries'} resolved "
+                        f"(run 'audit-packs baseline' to refresh)",
+                        flush=True,
+                    )
+            else:
+                gated_cfs = all_cfs
+            if gate_failed(gated_cfs, fail_on):
                 gate_tripped = True
 
     # Slack and Jira Notifications
     if args.slack_webhook or (args.jira_url and args.jira_project):
         if scored:
             summary_text = build_summary_comment(
-                scored, threshold=threshold, weights=weights
+                scored,
+                threshold=threshold,
+                weights=weights,
+                baseline=baseline,
+                stale=stale,
+                baseline_gate_severity=args.baseline_gate_severity,
             )
         elif control_statuses:
             summary_text = build_compact_coverage_summary(control_statuses)

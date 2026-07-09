@@ -28,7 +28,7 @@ This extension executes `audit-packs` checks locally, parsing and presenting the
 *   **Interactive Setup (`--init`):** Bootstrap your configuration file using a CLI wizard run directly from VS Code.
 *   **AI Consensus Filter:** Leverages the `audit-packs` AI consensus adjudication engine to filter false-positive scanner alerts.
 
-> **Workspace Trust required.** This extension runs a scan process with parameters derived from workspace settings (`.vscode/settings.json`). Scans are silently skipped in [untrusted workspaces](https://code.visualstudio.com/docs/editor/workspace-trust) — open the folder as trusted to enable scanning.
+> **Workspace Trust required.** This extension runs a scan process with parameters derived from workspace settings (`.vscode/settings.json`). Scans are skipped with a warning in [untrusted workspaces](https://code.visualstudio.com/docs/editor/workspace-trust) — open the folder as trusted to enable scanning.
 
 ---
 
@@ -59,9 +59,12 @@ Because this extension is published to the Open VSX Registry, if you are using M
     cd audit-packs/packages/vscode-extension
     npm install && npm run compile && npx vsce package
     ```
-2.  Install the compiled package:
+2.  Install the compiled package. The published Open VSX version tracks the
+    audit-packs repository release tags, while a local build produces
+    `audit-packs-vscode-<package.json version>.vsix` (substitute the version
+    printed by the `vsce package` step above):
     ```bash
-    code --install-extension audit-packs-vscode-0.1.0.vsix
+    code --install-extension audit-packs-vscode-<version>.vsix
     ```
 
 ---

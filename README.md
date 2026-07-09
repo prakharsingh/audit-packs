@@ -1,13 +1,13 @@
 # audit-packs
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.11.4%2B-blue.svg)](pyproject.toml)
 
 <p align="center">
   <img src="cover.jpg" alt="Audit-Packs Banner" width="100%" />
 </p>
 
-> An evidence-first Compliance Intelligence Engine that transforms security scanner findings into standardized, evidence-backed compliance artifacts — inline PR comments, OSCAL, SARIF, and coverage reports.
+> An evidence-first Compliance Intelligence Engine that transforms security scanner findings into standardized, evidence-backed compliance artifacts — an evidence-backed PR summary comment, OSCAL, SARIF, and coverage reports.
 
 Detection is delegated entirely to best-in-class OSS engines (Checkov, Semgrep, CodeQL, Trivy, and more). The core engine is scanner-agnostic: any tool that emits SARIF can feed it. What audit-packs adds is the **normalization → compliance mapping → evidence generation → output** layer: reviewers see not just "S3 bucket unencrypted" but:
 
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write   # required to post inline review comments
+      pull-requests: write   # required to post the PR summary comment
 
     steps:
       - uses: actions/checkout@v4
@@ -65,7 +65,7 @@ jobs:
           fail-on: high
 ```
 
-The action posts inline review comments on changed lines only, writes an OSCAL assessment-results JSON, a control coverage matrix, and an aggregate SARIF file, then exits non-zero if any finding meets or exceeds `fail-on`.
+The action posts an evidence-backed PR summary comment (diff-filtered, updated in place on re-runs), writes an OSCAL assessment-results JSON, a control coverage matrix, and an aggregate SARIF file, then exits non-zero if any finding meets or exceeds `fail-on`.
 
 ---
 
@@ -96,6 +96,12 @@ The action posts inline review comments on changed lines only, writes an OSCAL a
 | `trivy-image` | `""` | Docker image reference for `trivy image` scan. Skipped when empty. Only used when `trivy-enabled` is `true`. |
 | `tfsec-enabled` | `true` | Enable tfsec Terraform security checks. |
 | `gitleaks-enabled` | `true` | Enable gitleaks secret detection. |
+| `allow-repo-config` | `false` | Trust repo-supplied configuration (ast-rules/, scanner plugins, audit-models.yaml base_url/api_key_env). The scanned repository is untrusted by default — only enable for repositories you fully control. |
+| `redact-engines` | `""` | Comma-separated list of scanner engines whose raw output is fully masked before reaching any output sink (PR comments, Slack, Jira, OSCAL). Note: masking is applied post-adjudication; the LLM still sees raw evidence for these engines. |
+| `baseline-file` | `""` | Repo-relative path to a baseline JSON file created by `audit-packs baseline`. When provided, findings already in the baseline are excluded from the severity gate and appear in a "Baselined (pre-existing)" PR comment section. |
+| `baseline-gate-severity` | `""` | Safety valve: baseline entries at or above this severity still gate the PR. One of `low` / `medium` / `high` / `critical`. Empty = excuse all baselined findings regardless of severity. |
+| `github-token` | `${{ github.token }}` | GitHub token used to post the PR summary comment. Defaults to the workflow's automatic token. |
+| `pr-number` | `${{ github.event.pull_request.number }}` | Pull request number to comment on. Defaults to the number of the triggering pull_request event (empty on non-PR events). |
 
 ### Trusting repo-supplied configuration
 
@@ -141,10 +147,86 @@ Every trust decision (honored or ignored, with the reason) is printed in the
 run output and the GitHub job summary, so a compliance run documents exactly
 what repo-supplied content it obeyed.
 
-Evidence redaction is always on: gitleaks evidence is fully masked, and all
+Evidence redaction is always on (`core/redact.py`): gitleaks evidence is fully masked, and all
 other engines' evidence is scrubbed against built-in secret patterns before
 reaching any sink (PR comments, Slack, Jira, OSCAL, SARIF, console). There is
 no off switch.
+
+## Adopting on a legacy repo (baseline suppression)
+
+When you first add audit-packs to an existing project, pre-existing findings will trip the gate. Baseline suppression lets you snapshot the current state so future runs only gate on **new** findings while pre-existing debt stays visible as evidence.
+
+### One-time setup
+
+**Step 1 — Generate the baseline.**  Run the `baseline` subcommand locally (or in a one-off CI job):
+
+    audit-packs baseline \
+      --frameworks nist-800-53,soc2 \
+      --packs-dir packs \
+      --baseline-file .audit-baseline.json
+
+This writes a `.audit-baseline.json` file containing a fingerprint for every current finding.
+
+**Step 2 — Commit the baseline file.**
+
+    git add .audit-baseline.json
+    git commit -m "chore: add audit-packs baseline snapshot"
+
+**Step 3 — Reference the baseline in your workflow.**
+
+    - uses: prakharsingh/audit-packs@v0
+      with:
+        frameworks: nist-800-53,soc2
+        baseline-file: .audit-baseline.json
+
+### How it works
+
+- Pre-existing findings matched by the baseline appear in a **"Baselined / pre-existing"** section in the PR comment. They are not counted against the `fail-on` threshold.
+- Genuinely new findings still fail the gate as usual.
+- Stale entries — baseline fingerprints with no matching current finding — are reported as **"resolved"** with a hint to regenerate the baseline.
+
+### Safety valve
+
+Use `baseline-gate-severity` to never excuse findings at or above a given severity,
+even when they appear in the baseline:
+
+    - uses: prakharsingh/audit-packs@v0
+      with:
+        frameworks: nist-800-53
+        baseline-file: .audit-baseline.json
+        baseline-gate-severity: critical   # critical findings always gate
+
+### Refreshing the baseline
+
+After fixing pre-existing issues or when the fingerprint set drifts, regenerate:
+
+    audit-packs baseline --frameworks nist-800-53,soc2 --packs-dir packs \
+      --baseline-file .audit-baseline.json
+    git add .audit-baseline.json
+    git commit -m "chore: refresh audit-packs baseline"
+
+### Baseline file format
+
+The `.audit-baseline.json` file is human-readable JSON committed to the repo:
+
+    {
+      "schema_version": "1",
+      "generated_at": "2024-01-15T10:30:00Z",
+      "frameworks": ["nist-800-53"],
+      "tool_version": "1.2.0",
+      "entries": [
+        {
+          "fingerprint": "a3f8c2d1...",
+          "fingerprint_method": "primary",
+          "engine": "checkov",
+          "check_id": "CKV_AWS_19",
+          "file": "main.tf",
+          "line": 42,
+          "severity": "high",
+          "message": "Ensure S3 bucket has server side encryption enabled"
+        }
+      ]
+    }
 
 ## Outputs
 
@@ -159,22 +241,22 @@ no off switch.
 
 ## Outputs in depth
 
-### Inline PR comments
+### PR summary comment
 
-For every finding on a changed line, the action posts a review comment:
+The action posts **one** PR summary comment per run, identified by a hidden marker so re-runs update it in place rather than appending a new comment (`upsert_summary_comment`, `report.py:430`). The comment lists every finding that touches a changed line — diff-filtered so unchanged-line findings are silently dropped — with per-finding framework/control tags, confidence score, and evidence:
 
-> **Compliance control touched: `nist-800-53` / SC-13 — Cryptographic Protection**
+> **audit-packs compliance report**
 >
-> - Severity: `high`
-> - Engine: `checkov` (`CKV_AWS_19`)
-> - Finding: Ensure S3 bucket has encryption enabled
+> | Severity | Control | Engine | Finding | Confidence |
+> |---|---|---|---|---|
+> | `high` | `nist-800-53` / SC-13 — Cryptographic Protection | `checkov` (`CKV_AWS_19`) | Ensure S3 bucket has encryption enabled | 0.92 |
 >
-> Evidence:
+> **Evidence**
 > ```
 > server_side_encryption_configuration is not set
 > ```
 
-Comments are **diff-filtered**: only findings on lines added or modified in the PR are posted. Findings on unchanged lines are silently dropped.
+Because the comment is updated in place, reviewers always see the current state of the scan — no stale comment threads accumulate across pushes.
 
 ### OSCAL assessment-results
 
@@ -237,7 +319,7 @@ For the full per-control matrix — every automated control across all framework
 
 | Mode | What runs | Use case |
 |---|---|---|
-| `diff` | PR inline comments + severity gate | Fast PR feedback; no posture outputs |
+| `diff` | PR summary comment + severity gate | Fast PR feedback; no posture outputs |
 | `full` | Coverage matrix, OSCAL, aggregate SARIF | Scheduled compliance snapshots; no PR gate |
 | `both` | All of the above (default) | Recommended for PRs — gate on every push, posture on every merge |
 
@@ -271,7 +353,7 @@ Detection agents  ► SARIF ─┴──► normalize ──► Finding[]       
                                       │
                     ┌─────────────────┼──────────────────────┐
                     ▼                 ▼                       ▼
-             PR inline comments  severity gate         posture outputs
+             PR summary comment  severity gate         posture outputs
              (control-tagged,    (exit 1 if ≥          (OSCAL, coverage
               evidence-backed)    fail-on threshold)     matrix, SARIF)
 ```
@@ -369,14 +451,25 @@ You can also override individual roles without a config file using per-role inpu
 Edit `packs/org-policy/controls.yaml` to define internal controls and map them to NIST 800-53 controls:
 
 ```yaml
-id: org-policy
+framework: org-policy
+schema_version: '2'
 title: Acme Corp Security Policy
 crosswalk: nist-800-53
 
 controls:
-  - { id: ACME-ENC-1, title: All data stores must be encrypted at rest, maps_to: [SC-13, SC-28] }
-  - { id: ACME-NET-1, title: No public S3 buckets permitted,            maps_to: [SC-7] }
-  - { id: ACME-LOG-1, title: Enable audit logging for all services,     maps_to: [AU-2] }
+  - id: ACME-ENC-1
+    title: All data stores must be encrypted at rest
+    maps_to:
+      - SC-13
+      - SC-28
+  - id: ACME-NET-1
+    title: No public S3 buckets permitted
+    maps_to:
+      - SC-7
+  - id: ACME-LOG-1
+    title: Enable audit logging for all services
+    maps_to:
+      - AU-2
 ```
 
 Any check ID already mapped in `packs/nist-800-53/controls.yaml` is automatically surfaced under your org control ID with no other changes required.
@@ -413,7 +506,7 @@ If `codeql-sarif` is absent or the directory is empty, CodeQL findings are silen
 
 For complete setup and configuration details, see the [Setup & Integration Guide](docs/SETUP.md).
 
-**Prerequisites:** Python 3.11+, `git`, [`uv`](https://docs.astral.sh/uv/) (recommended for the workspace install)
+**Prerequisites:** Python 3.11.4+, `git`, [`uv`](https://docs.astral.sh/uv/) (recommended for the workspace install)
 
 ### Install (choose one)
 
@@ -462,6 +555,20 @@ audit-packs --frameworks nist-800-53,soc2 \
             --packs-dir ~/projects/audit-packs/packs
 ```
 
+### CLI reference
+
+For full CLI documentation see the [Setup & Integration Guide](docs/SETUP.md). Key commands:
+
+- `audit-packs --init` — interactive wizard that bootstraps your `audit-models.yaml` and workflow config.
+- `audit-packs pack init <id>` — scaffold a new framework pack directory.
+- `audit-packs pack validate <path>` — validate a pack's `controls.yaml` schema and crosswalk references.
+- `audit-packs pack test <path> --fixture <dir>` — run pack mappings against scan fixtures.
+- `audit-packs pack publish <path>` — package a pack as a distributable tarball.
+- `audit-packs pack install <source>` — install a pack from a URL, GitHub `owner/repo@version`, or local tarball.
+- `audit-packs --validate-policy` — syntax-check custom compliance pack YAMLs without running a scan.
+- `--slack-webhook <url>` — post a Slack notification when the severity gate trips.
+- `--jira-url / --jira-project / --jira-email / --jira-token` — create a Jira issue on gate failure.
+
 **Build the Docker action image:**
 
 ```bash
@@ -487,6 +594,8 @@ packages/
     diff.py        # parse_unified_diff() → {file: set[line]}
     normalize.py   # sarif_to_findings(); extract_rule_confidences()
     dataflow.py    # extract_data_flows() (Python / HCL / YAML), flow_confidence()
+    redact.py      # redact_evidence(), apply_engine_config() — single chokepoint before every output sink; always on, no off switch
+    trust.py       # TrustPolicy, repo_config_allowed() — trust gate for repo-supplied executable content
 
   mapping/src/audit_packs_mapping/      # depends on: core
     packs.py       # load_pack(), iter_controls(), map_findings() — control mapping + NIST crosswalk
@@ -495,7 +604,7 @@ packages/
 
   evidence/src/audit_packs_evidence/    # depends on: core
     evidence.py    # enrich(), fetch_pr_context() [GitHub API], evidence_confidence()
-    agents.py      # GDPRAgent, HIPAAAgent, SOC2Agent, FedRAMPAgent, OrgPolicyAgent, DataFlowAgent
+    agents.py      # GDPRAgent, HIPAAAgent, SOC2Agent, FedRAMPAgent, OrgPolicyAgent, DataFlowAgent, Nist80053Agent
 
   ai/src/audit_packs_ai/                # depends on: core, mapping; optional LLM SDKs via [ai] extra
     adjudicate.py  # AI ensemble (detector → verifier → adversarial → judge) [LLM HTTP]
@@ -503,8 +612,9 @@ packages/
 
   action/src/audit_packs_action/        # depends on: core, mapping, evidence, ai — top-level entrypoint
     cli.py         # analyze() (diff path) + assess() (full path) + main()
-    engines.py     # CheckovEngine, SemgrepEngine, CodeQLEngine (async + sync fallback)
-    report.py      # build_comments(), post_review(), build_coverage_matrix(), build_sarif()
+    engines.py     # CheckovEngine, SemgrepEngine, CodeQLEngine, ASTEngine, TrivyEngine, TfsecEngine, GitleaksEngine, DeclarativeEngine
+    report.py      # build_summary_comment(), upsert_summary_comment(), build_coverage_matrix(), build_sarif(), post_slack_message(), create_jira_issue(), write_job_summary()
+    trust.py       # deprecated re-export shim → audit_packs_core.trust
 
 packs/                                  # Framework YAML packs (data only — no detection logic)
   nist-800-53/controls.yaml             # canonical: (engine, check_id) → control

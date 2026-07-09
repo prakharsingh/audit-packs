@@ -36,7 +36,7 @@ pip install audit-packs-mapping
 ---
 
 ## 🏗️ Supported Compliance Frameworks
-Framework mappings are maintained as YAML files under `packs/`:
+Framework mappings are maintained as YAML files under `packs/` at the repository root (or inside the Docker image at `/app/packs`). Packs are **not bundled inside the wheel**; the CLI resolves them at runtime: first `--packs-dir` / `PACKS_DIR` env var, then `<workspace>/packs`, then `/app/packs`, then falls back to the workspace root so downstream mapping gracefully skips unresolved controls.
 
 *   **NIST SP 800-53 Rev 5:** The canonical pack (maps Checkov/Semgrep rules to NIST).
 *   **Crosswalk Frameworks:** SOC 2, HIPAA, GDPR, ISO/IEC 27001, PCI-DSS, FedRAMP, and Custom Org-Policy (resolve crosswalk rules to underlying NIST controls).

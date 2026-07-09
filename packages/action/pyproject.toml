@@ -1,7 +1,7 @@
 [project]
 name = "audit-packs"
 version = "0.7.6"
-description = "GitHub Action that maps IaC security findings to compliance framework controls and posts evidence-backed inline PR review comments. Supports Checkov, Semgrep, CodeQL, Trivy, tfsec, and gitleaks."
+description = "GitHub Action that maps IaC security findings to compliance framework controls and posts an evidence-backed PR summary comment. Supports Checkov, Semgrep, CodeQL, Trivy, tfsec, and gitleaks."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11.4"

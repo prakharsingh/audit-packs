@@ -44,7 +44,10 @@ allow_zero_version = true
 build_command = "pip install uv && uv build --all-packages --out-dir dist"
 
 [tool.semantic_release.changelog]
-exclude_commit_patterns = []
+exclude_commit_patterns = [
+    '''chore(?:\([^)]*\))?: [Ss]ync uv\.lock.*''',
+    '''chore(?:\([^)]*\))?: [Uu]pdate uv\.lock.*''',
+]
 
 [tool.semantic_release.changelog.default_templates]
 changelog_file = "CHANGELOG.md"
