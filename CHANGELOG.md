@@ -1,6 +1,170 @@
 # CHANGELOG
 
 
+## v0.8.0 (2026-07-09)
+
+### Features
+
+- **baseline**: Finding suppression + docs/summary-comment corrections
+  ([#22](https://github.com/prakharsingh/audit-packs/pull/22),
+  [`23666b2`](https://github.com/prakharsingh/audit-packs/commit/23666b2af4592fe886ad59618212ebb460f51b4d))
+
+* docs: fix nonexistent @v1 action tag and scalar maps_to example
+
+Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+* fix: update action description and init template to summary-comment behavior
+
+* docs: describe summary-comment flow instead of removed inline comments
+
+* chore(vscode): add extension changelog, nudge hook, and README version note
+
+* refactor: remove dead build_comments(); port coverage to build_summary_comment
+
+* chore(release): exclude uv.lock sync commits from changelog
+
+* fix(action): correct ast-rules input description
+
+* docs: split action README into CLI/inputs/outputs; fix counts and stale flags
+
+* docs: complete README inputs table, project layout, and CLI section
+
+* docs: correct onboarding setup claims, codebase map, and validation attribution
+
+* docs: contributing CI section and sub-package README corrections
+
+* docs: correct pack-validate required keys and crosswalk phrasing in onboarding
+
+* fix: correct knowledge-graph doc links; regenerate and guard freshness
+
+* fix(action): correct github-token and redact-engines input descriptions
+
+* docs: finish inline-comment wording sweep and redact-engines caveat in README
+
+* chore(vscode): add marketplace icon and gallery banner
+
+* docs: dedicated banner art for the action package PyPI page
+
+* feat(baseline): add fingerprint + baseline core
+
+Implements pure-Python baseline suppression foundation: - normalize_evidence(): strips standalone
+  integers and collapses whitespace - fingerprint(): hybrid SHA-256 (primary evidence-based,
+  fallback line-based) - BaselineEntry / Baseline dataclasses with JSON serialisation - load() /
+  save() with atomic tmp→rename write - match() and stale_entries() matching helpers
+
+Tests: +26 (414 passed, 0 failed, 3 skipped)
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+* feat(baseline): add baselined and baseline_reason fields to ScoredFinding
+
+Add two new fields to ScoredFinding dataclass to track baseline suppression: - baselined: bool =
+  False - baseline_reason: str = ""
+
+These fields are parallel to surfaced/suppression_reason and allow the pipeline to track which
+  findings were baselined. All existing construction sites remain compatible due to default values.
+
+* feat(baseline): wire baseline suppression into severity gate
+
+- Add --baseline-file and --baseline-gate-severity CLI flags (env-var backed) to main() argparse
+  block. - Load Baseline from JSON after arg parsing; warn and disable suppression if file is
+  missing or malformed (no crash). - Diff path: mark matching ScoredFindings with baselined=True /
+  baseline_reason using O(n+m) frozenset lookup; exclude them from surfaced_cfs fed to gate_failed
+  unless they exceed the safety valve. - Full path (scan_mode=full): build gated_cfs excluding
+  baseline matches below the safety valve before passing to gate_failed. - Add
+  _exceeds_gate_severity() helper using severity_rank for the safety valve comparison; import
+  severity_rank + pathlib at module level. - Add tests/test_baseline_gate.py: 12 tests covering all
+  five required scenarios (excused, unmatched, safety-valve gates, safety-valve excuses, no-baseline
+  passthrough).
+
+* fix(baseline): improve gate tests to exercise real CLI filter + cleanup
+
+Extract the diff-path and full-path baseline gate filter logic from main() into two public helpers
+  (_filter_diff_gate, _filter_full_gate) so tests can call the actual production condition rather
+  than maintaining an inline copy that diverges silently on refactors.
+
+- Move 'from audit_packs_core.baseline import fingerprint as _fp' to module level, removing the two
+  repeated local imports inside the diff-path and full-path guards in main() - Add
+  _filter_diff_gate() and _filter_full_gate() near _exceeds_gate_severity(); main() now delegates to
+  both helpers - Add inline comment on the full-path gate guard explaining why scan_mode == "both"
+  does not fire that block - Rewrite all diff-path (scenarios 1-4) and full-path scenario tests to
+  call _filter_diff_gate / _filter_full_gate from cli.py instead of duplicating the comprehension
+  inline; a change to either helper now fails the corresponding tests
+
+* feat(baseline): add baseline subcommand to snapshot current findings
+
+* feat(baseline): add baselined section and stale-entry reporting to PR comment
+
+- build_summary_comment() gains optional `baseline` and `stale` keyword args; when baseline is None,
+  all new sections are suppressed so existing behaviour is unchanged - Adds "### Baselined /
+  pre-existing (N)" table for surfaced-but-excused findings; only non-baselined surfaced findings
+  appear in "### Findings" - Adds "### Baseline entries resolved (N)" list for stale entries - Count
+  line switches to "N new, M baselined (pre-existing), K suppressed" when a baseline is in use -
+  cli.main() computes stale entries after diff-path baseline marking, passes baseline + stale into
+  build_summary_comment(), and prints a [audit-packs] count summary to stdout - 12 new tests in
+  tests/test_baseline_report.py; 446 total, 0 failures
+
+* fix(baseline): count line switches to "new" format whenever baseline is active
+
+* feat(baseline): add action.yml inputs and adoption docs
+
+Add baseline-file and baseline-gate-severity inputs to action.yml with corresponding BASELINE_FILE
+  and BASELINE_GATE_SEVERITY runs.env entries. Document the baseline adoption workflow in README.md
+  (new inputs table rows + "Adopting on a legacy repo" section) and docs/SETUP.md (condensed
+  quickstart).
+
+* fix(baseline): rename --output to --baseline-file, fix pkg_version name, pass engine flags to
+  assess, fix entrie(s) typo
+
+* fix(baseline): address 9 code-review findings in baseline suppression
+
+#1 — Redaction asymmetry (CRITICAL): capture raw pre-redaction fingerprint in
+  redact_scored_findings() and store as ScoredFinding.baseline_fingerprint; diff-gate now uses
+  sf.baseline_fingerprint instead of re-fingerprinting redacted evidence so gitleaks secrets
+  correctly match the baseline.
+
+#2 — Digit-strip collision (HIGH): normalize_evidence() no longer strips digits; line-drift
+  stability comes from excluding finding.line from the primary key, not from scrubbing
+  security-relevant numerics like port numbers.
+
+#3 — Gate-severity env bypass (HIGH): validate and normalize args.baseline_gate_severity after
+  parse_args so invalid or mis-cased BASELINE_GATE_SEVERITY env values exit 2 instead of silently
+  disabling the safety valve.
+
+#4 — Diff-scoped stale false-resolved (HIGH): stale detection removed from diff path (subset scan);
+  stale is now computed in full/both mode over the complete raw all_cfs set and reported there.
+
+#5 — Evidence-less fallback line drift (MEDIUM): fallback fingerprint is now engine|check_id|file
+  only; line number removed per "advisory only" invariant documented in the module docstring.
+
+#6 — save() crash on missing parent dir (MEDIUM): path.parent.mkdir( parents=True, exist_ok=True)
+  before atomic write.
+
+#7 — Safety-valve comment mismatch (MEDIUM): build_summary_comment gains baseline_gate_severity
+  param; gate-retained baselined findings route into ### Findings with a safety-valve annotation
+  instead of being hidden in the Baselined section.
+
+#8 — Slack/Jira inflated counts (MEDIUM): surfaced filter in post_slack_message and
+  create_jira_issue now excludes baselined findings.
+
+#9 — Baseline-file CWD vs workspace (PLAUSIBLE): relative baseline paths are joined to the workspace
+  root before use.
+
+Tests: 450 passed, 0 failed (42 baseline/report tests).
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+* chore(deps): sync uv.lock workspace versions to 0.7.6
+
+Rebase onto origin/main kept pyproject version 0.7.6 (main's semantic-release bump) while carrying
+  our summary-comment description change; the committed lockfile still pinned 0.7.5. Regenerate
+  uv.lock so workspace package versions match pyproject and uv lock --check passes.
+
+---------
+
+Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+
 ## v0.7.6 (2026-07-06)
 
 ### Bug Fixes
@@ -31,13 +195,6 @@ Tests: - assert GET raise_for_status called in happy-path upsert tests - add
 
 Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 
-### Chores
-
-- Sync uv.lock after rebase
-  ([`83f2e71`](https://github.com/prakharsingh/audit-packs/commit/83f2e71b3bfe055acfcd0bb494d196e28638f2e9))
-
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
-
 
 ## v0.7.5 (2026-07-06)
 
@@ -58,13 +215,6 @@ write_job_summary gains a try/except OSError + makedirs so an unwritable GITHUB_
   (stale container mount) prints a warning to stderr rather than raising and aborting the action.
 
 Tests: +3 (391 total, 388 pass, 8 skipped).
-
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
-
-### Chores
-
-- Update uv.lock after rebase
-  ([`a3aa715`](https://github.com/prakharsingh/audit-packs/commit/a3aa715eb1d12917e27725bced7621bf48713a95))
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
@@ -89,11 +239,6 @@ Also remove three unused file-command remaps (GITHUB_ENV, GITHUB_STATE, GITHUB_P
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
-### Chores
-
-- Update uv.lock after rebase
-  ([`804c311`](https://github.com/prakharsingh/audit-packs/commit/804c3119db4de31c12054221dc4799ca87c43d70))
-
 
 ## v0.7.3 (2026-07-06)
 
@@ -110,13 +255,6 @@ The runner passes GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_ENV, GITHUB_STATE, 
 
 Fix: remap all five variables to /github/file_commands/<basename> in entrypoint.sh before exec-ing
   Python.
-
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
-
-### Chores
-
-- Update uv.lock after version bump
-  ([`17a5ad0`](https://github.com/prakharsingh/audit-packs/commit/17a5ad0f15fb54bd998560f5bea8a99d89ffcdfb))
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
@@ -140,13 +278,6 @@ Adds two regression tests: the exact dubaideals false-positive path and a positi
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
-### Chores
-
-- Update uv.lock after version bump
-  ([`79248dc`](https://github.com/prakharsingh/audit-packs/commit/79248dca0abb3084a7128a41236b9a903c7b6e63))
-
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
-
 
 ## v0.7.1 (2026-07-06)
 
@@ -161,13 +292,6 @@ Docker containers run as root; the GitHub Actions runner owns the workspace file
 
 Fix: wrap the Python entrypoint in a shell script that marks the mounted workspace as safe before
   exec-ing the module.
-
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
-
-### Chores
-
-- Update uv.lock after version bump
-  ([`96eb419`](https://github.com/prakharsingh/audit-packs/commit/96eb419db8a477848630fbc0a2d3663fe07af8f5))
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
@@ -219,11 +343,6 @@ Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 These directories contain local planning artefacts (implementation plans, design specs, feature
   backlog) that should not be version-controlled. Updated .gitignore to ignore docs/**/plans,
   docs/**/specs, and docs/**/enhancements; removed already-tracked files with git rm --cached.
-
-Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
-
-- Update uv.lock after version bump
-  ([`cd9fa72`](https://github.com/prakharsingh/audit-packs/commit/cd9fa7289624a7c51f68b356b4a98391428778d7))
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
 
@@ -384,13 +503,6 @@ Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
 
 
 ## v0.6.0 (2026-07-05)
-
-### Chores
-
-- Sync uv.lock with v0.5.8 package versions
-  ([`5947d5c`](https://github.com/prakharsingh/audit-packs/commit/5947d5c500960b0f0934d5177fc969558f3ea7c9))
-
-Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
 
 ### Continuous Integration
 
