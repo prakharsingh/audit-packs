@@ -54,7 +54,7 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-      # id-token: write omitted — using long-lived PYPI_API_TOKEN secret, not OIDC trusted publishing
+      id-token: write  # OIDC for PyPI trusted publishing
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
@@ -78,15 +78,46 @@ jobs:
         if: steps.semantic.outputs.released == 'true'
         run: sudo chown -R $USER:$USER .
 
-      - name: Build all packages
+      - name: Build all packages (one dir per package)
         if: steps.semantic.outputs.released == 'true'
-        run: uv build --all-packages --out-dir dist
+        run: |
+          for pkg in action ai core evidence mapping; do
+            uv build "packages/$pkg" --out-dir "dist/$pkg"
+          done
 
-      - name: Publish package distributions to PyPI
+      - name: Publish audit-packs to PyPI
         if: steps.semantic.outputs.released == 'true'
         uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
         with:
-          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist/action
+          skip-existing: true
+
+      - name: Publish audit-packs-ai to PyPI
+        if: steps.semantic.outputs.released == 'true'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
+        with:
+          packages-dir: dist/ai
+          skip-existing: true
+
+      - name: Publish audit-packs-core to PyPI
+        if: steps.semantic.outputs.released == 'true'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
+        with:
+          packages-dir: dist/core
+          skip-existing: true
+
+      - name: Publish audit-packs-evidence to PyPI
+        if: steps.semantic.outputs.released == 'true'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
+        with:
+          packages-dir: dist/evidence
+          skip-existing: true
+
+      - name: Publish audit-packs-mapping to PyPI
+        if: steps.semantic.outputs.released == 'true'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b  # release/v1
+        with:
+          packages-dir: dist/mapping
           skip-existing: true
 
       - name: Update floating v0 tag
