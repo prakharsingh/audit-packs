@@ -1,6 +1,29 @@
 # CHANGELOG
 
 
+## v0.9.0 (2026-07-10)
+
+### Features
+
+- **baseline**: Match before adjudication, fp/v2 schema, prune + PR-growth warning + OSCAL
+  suppression-reason
+  ([`bbc9f84`](https://github.com/prakharsingh/audit-packs/commit/bbc9f840228a6ac42c70d1c628ac8598c82f90b2))
+
+Phase 1 (correctness/ordering): - Move baseline fingerprint matching BEFORE AI adjudication so
+  baselined findings skip the LLM ensemble entirely (zero tokens); they are still scored/gated and
+  marked baselined=True post-gate for report visibility. - Fail closed on a malformed baseline file
+  (bad JSON / unsupported schema_version -> exit 2) instead of silently disabling suppression; keep
+  fail-open only for the TOCTOU FileNotFoundError case.
+
+Phase 2 (spec-fidelity): - Rename BaselineEntry.fingerprint -> fp and add framework/source/added/
+  reason core fields; demote engine/line/severity/message to advisory. - Bump BASELINE_SCHEMA to "2"
+  while still reading legacy "1" files (accepts either fp or fingerprint key on load). - Add
+  `audit-packs baseline prune [--dry-run]` to drop resolved entries. - Warn in the run summary when
+  a PR adds new baseline entries vs base ref. - Thread suppression-reason into OSCAL observation
+  props (posture still reflects reality; suppressed findings are annotated, not dropped). - Update
+  tests/fixtures for the fp/schema rename; refresh knowledge graph.
+
+
 ## v0.8.0 (2026-07-09)
 
 ### Features

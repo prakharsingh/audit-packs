@@ -1,6 +1,6 @@
 [project]
 name = "audit-packs"
-version = "0.8.0"
+version = "0.9.0"
 description = "GitHub Action that maps IaC security findings to compliance framework controls and posts an evidence-backed PR summary comment. Supports Checkov, Semgrep, CodeQL, Trivy, tfsec, and gitleaks."
 readme = "README.md"
 license = { text = "Apache-2.0" }
