@@ -58,14 +58,36 @@ jobs:
 
       - name: Publish to Open VSX Registry
         if: env.OVSX_PAT != ''
-        run: npx ovsx@0.9.5 publish
+        run: |
+          set +e
+          output=$(npx ovsx@0.9.5 publish 2>&1)
+          status=$?
+          echo "$output"
+          if [ $status -ne 0 ]; then
+            if echo "$output" | grep -qi "already published"; then
+              echo "Version already published to Open VSX — skipping (not a failure)."
+              exit 0
+            fi
+            exit $status
+          fi
         working-directory: packages/vscode-extension
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
 
       - name: Publish to VS Code Marketplace
         if: env.VSCE_PAT != ''
-        run: npx @vscode/vsce@latest publish --pat "$VSCE_PAT"
+        run: |
+          set +e
+          output=$(npx @vscode/vsce@latest publish --pat "$VSCE_PAT" 2>&1)
+          status=$?
+          echo "$output"
+          if [ $status -ne 0 ]; then
+            if echo "$output" | grep -qi "already exists\|already published"; then
+              echo "Version already published to VS Code Marketplace — skipping (not a failure)."
+              exit 0
+            fi
+            exit $status
+          fi
         working-directory: packages/vscode-extension
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
