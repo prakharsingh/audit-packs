@@ -37,7 +37,8 @@ from dataclasses import dataclass, field
 
 from .models import Finding
 
-BASELINE_SCHEMA = "1"
+BASELINE_SCHEMA = "2"
+_SUPPORTED_SCHEMAS = ("1", "2")  # "1" accepted for back-compat read; "2" is written
 
 _SEP = "|"
 
@@ -94,16 +95,25 @@ class BaselineEntry:
     """One suppressed finding in a baseline file.
 
     ``line`` is advisory only — it is recorded for human readability but is
-    **never** used during fingerprint matching.
+    **never** used during fingerprint matching. Field names/shape follow the
+    baseline-suppression design spec (``fp``, ``check_id``, ``framework``,
+    ``file``, ``source``, ``added``, ``reason``); ``engine``/``line``/
+    ``severity``/``message``/``fingerprint_method`` are additional advisory
+    metadata the spec explicitly allows callers to ignore.
     """
 
-    fingerprint: str  # 64-char hex
-    engine: str
+    fp: str  # 64-char hex (spec key name: "fp")
     check_id: str
+    framework: str
     file: str
-    line: int  # advisory only; not used for matching
-    severity: str
-    message: str
+    source: str = "baseline"  # "baseline" | "dismissed"
+    added: str = ""  # ISO-8601 date the entry was created
+    reason: str = ""
+    # --- advisory metadata (not part of the spec'd core fields) ---
+    engine: str = ""
+    line: int = 0  # advisory only; not used for matching
+    severity: str = ""
+    message: str = ""
     fingerprint_method: str = "primary"  # "primary" | "fallback"
 
 
@@ -125,10 +135,17 @@ class Baseline:
 
 def _entry_to_dict(entry: BaselineEntry) -> dict:
     return {
-        "fingerprint": entry.fingerprint,
-        "engine": entry.engine,
+        "fp": entry.fp,
         "check_id": entry.check_id,
+        "framework": entry.framework,
         "file": entry.file,
+        "source": entry.source,
+        "added": entry.added,
+        "reason": entry.reason,
+        # advisory metadata — spec says unknown fields are ignored by other
+        # readers, so it's safe to keep these for human debugging / the
+        # legacy line-drift-stable fallback strategy note.
+        "engine": entry.engine,
         "line": entry.line,
         "severity": entry.severity,
         "message": entry.message,
@@ -137,14 +154,21 @@ def _entry_to_dict(entry: BaselineEntry) -> dict:
 
 
 def _entry_from_dict(d: dict) -> BaselineEntry:
+    # Accept the current "fp" key or the legacy "fingerprint" key (pre-schema-2
+    # baseline files) so old files keep loading without a migration step.
+    fp = d.get("fp") or d["fingerprint"]
     return BaselineEntry(
-        fingerprint=d["fingerprint"],
-        engine=d["engine"],
+        fp=fp,
         check_id=d["check_id"],
+        framework=d.get("framework", ""),
         file=d["file"],
-        line=d["line"],
-        severity=d["severity"],
-        message=d["message"],
+        source=d.get("source", "baseline"),
+        added=d.get("added", ""),
+        reason=d.get("reason", ""),
+        engine=d.get("engine", ""),
+        line=d.get("line", 0),
+        severity=d.get("severity", ""),
+        message=d.get("message", ""),
         fingerprint_method=d.get("fingerprint_method", "primary"),
     )
 
@@ -184,10 +208,10 @@ def load(path: pathlib.Path) -> Baseline:
     """
     raw = json.loads(path.read_text(encoding="utf-8"))
     schema = raw.get("schema_version", "")
-    if schema != BASELINE_SCHEMA:
+    if schema not in _SUPPORTED_SCHEMAS:
         raise ValueError(
             f"Unsupported baseline schema_version {schema!r} "
-            f"(expected {BASELINE_SCHEMA!r})"
+            f"(supported: {', '.join(_SUPPORTED_SCHEMAS)!s})"
         )
     return _baseline_from_dict(raw)
 
@@ -212,7 +236,7 @@ def save(baseline: Baseline, path: pathlib.Path) -> None:
 def match(finding: Finding, baseline: Baseline) -> bool:
     """Return ``True`` if *finding*'s fingerprint appears in *baseline*."""
     fp = fingerprint(finding)
-    return any(e.fingerprint == fp for e in baseline.entries)
+    return any(e.fp == fp for e in baseline.entries)
 
 
 def stale_entries(findings: list[Finding], baseline: Baseline) -> list[BaselineEntry]:
@@ -222,4 +246,4 @@ def stale_entries(findings: list[Finding], baseline: Baseline) -> list[BaselineE
     no longer appears in the current scan.
     """
     live_fps = {fingerprint(f) for f in findings}
-    return [e for e in baseline.entries if e.fingerprint not in live_fps]
+    return [e for e in baseline.entries if e.fp not in live_fps]

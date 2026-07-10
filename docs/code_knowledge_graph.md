@@ -57,6 +57,7 @@ graph TD
     coverage --> redact
     evidence --> models
     normalize --> models
+    oscal --> baseline
     oscal --> models
     packs --> models
     report --> models
@@ -103,7 +104,7 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `CliSpinner` | L144 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
+| `CliSpinner` | L182 | — | `__init__`, `_c`, `_spin`, `start`, `update`, `stop`, `info` |
 
 #### Functions
 | Function | Line | Async | Description |
@@ -111,30 +112,33 @@ and writes output files to GITHUB_WORKSPACE. All other logic is pure.*
 | `_exceeds_gate_severity` | L55 |  | Return True if this finding's severity meets/exceeds the safety valve threshold. |
 | `_filter_diff_gate` | L66 |  | Return the ControlFindings that pass the diff-path severity gate. |
 | `_filter_full_gate` | L87 |  | Return the ControlFindings that pass the full-path severity gate. |
-| `_resolve_ast_rules_dir` | L103 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
-| `_resolve_scanners_dir` | L123 |  | Resolve the declarative-scanner plugin directory. |
-| `normalize_frameworks` | L227 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
-| `_rel` | L240 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
-| `_run_engines_parallel` | L249 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
-| `analyze` | L394 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
-| `_read_all_files` | L579 |  | — |
-| `assess` | L600 |  | Run engines over the full workspace and return ControlStatus objects. |
-| `validate_policies` | L792 |  | Validate compliance packs and semgrep rules schemas. |
-| `init_wizard` | L911 |  | Run an interactive wizard to configure audit-packs. |
-| `print_local_report` | L1079 |  | Print a beautiful console compliance report for local runs. |
-| `print_local_coverage_matrix` | L1135 |  | Print the control coverage matrix directly to the console. |
-| `pack_init` | L1187 |  | — |
-| `pack_validate` | L1236 |  | — |
-| `pack_test` | L1343 |  | — |
-| `pack_publish` | L1432 |  | — |
-| `_safe_framework` | L1486 |  | Validate a framework identifier from a pack's controls.yaml. |
-| `pack_install` | L1502 |  | — |
-| `handle_pack_subcommand` | L1619 |  | — |
-| `_finding_to_entry` | L1688 |  | Convert a Finding to a BaselineEntry for baseline serialisation. |
-| `_handle_baseline_subcommand` | L1706 |  | Snapshot current workspace findings into a baseline file. |
-| `_write_github_output` | L1885 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
-| `_apply_allow_repo_config_flag` | L1906 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
-| `main` | L1912 |  | — |
+| `_baseline_growth` | L103 |  | How many baseline entries the current checkout adds vs *base_ref*. |
+| `_resolve_ast_rules_dir` | L141 |  | Resolve the AST rules directory, blocking repo-supplied rules unless opted in. |
+| `_resolve_scanners_dir` | L161 |  | Resolve the declarative-scanner plugin directory. |
+| `normalize_frameworks` | L265 |  | Parse FRAMEWORKS env (comma or newline separated) and resolve aliases. |
+| `_rel` | L278 |  | Strip absolute repo_dir prefix from a SARIF URI to produce a repo-relative path. |
+| `_run_engines_parallel` | L287 |  | Run all scan engines once and return a dict of engine-name → SARIF dict. |
+| `analyze` | L432 |  | Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines. |
+| `_read_all_files` | L653 |  | — |
+| `assess` | L674 |  | Run engines over the full workspace and return ControlStatus objects. |
+| `validate_policies` | L866 |  | Validate compliance packs and semgrep rules schemas. |
+| `init_wizard` | L985 |  | Run an interactive wizard to configure audit-packs. |
+| `print_local_report` | L1153 |  | Print a beautiful console compliance report for local runs. |
+| `print_local_coverage_matrix` | L1209 |  | Print the control coverage matrix directly to the console. |
+| `pack_init` | L1261 |  | — |
+| `pack_validate` | L1310 |  | — |
+| `pack_test` | L1417 |  | — |
+| `pack_publish` | L1506 |  | — |
+| `_safe_framework` | L1560 |  | Validate a framework identifier from a pack's controls.yaml. |
+| `pack_install` | L1576 |  | — |
+| `handle_pack_subcommand` | L1693 |  | — |
+| `_finding_to_entry` | L1762 |  | Convert a Finding to a BaselineEntry for baseline serialisation. |
+| `_handle_baseline_subcommand` | L1785 |  | Dispatch ``audit-packs baseline <verb> ...``. |
+| `_baseline_create` | L1802 |  | Snapshot current workspace findings into a baseline file. |
+| `_baseline_prune` | L1981 |  | Drop resolved (fixed) entries from an existing baseline file. |
+| `_write_github_output` | L2189 |  | Write key=value pairs to $GITHUB_OUTPUT for Docker-action step outputs. |
+| `_apply_allow_repo_config_flag` | L2210 |  | CLI flag / action input is sugar for the env var — one mechanism underneath. |
+| `main` | L2216 |  | — |
 
 **Internal imports:** `audit_packs_action.engines`, `audit_packs_action.report`, `audit_packs_ai.adjudicate`, `audit_packs_ai.confidence`, `audit_packs_core.baseline`, `audit_packs_core.dataflow`, `audit_packs_core.diff`, `audit_packs_core.models`, `audit_packs_core.normalize`, `audit_packs_core.redact`, `audit_packs_core.trust`, `audit_packs_evidence.agents`, `audit_packs_evidence.evidence`, `audit_packs_mapping.coverage`, `audit_packs_mapping.oscal`, `audit_packs_mapping.packs`
 
@@ -297,22 +301,22 @@ should treat such findings as one logical issue for baseline purposes.*
 #### Classes
 | Class | Line | Inherits | Methods |
 |---|---|---|---|
-| `BaselineEntry` | L93 | — | — |
-| `Baseline` | L111 | — | — |
+| `BaselineEntry` | L94 | — | — |
+| `Baseline` | L121 | — | — |
 
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `normalize_evidence` | L50 |  | Collapse whitespace and lowercase; preserve all characters including digits. |
-| `fingerprint` | L67 |  | Return a 64-character hex SHA-256 fingerprint for *finding*. |
-| `_entry_to_dict` | L126 |  | — |
-| `_entry_from_dict` | L139 |  | — |
-| `_baseline_to_dict` | L152 |  | — |
-| `_baseline_from_dict` | L162 |  | — |
-| `load` | L177 |  | Read a baseline JSON file and return a :class:`Baseline`. |
-| `save` | L195 |  | Write *baseline* to *path* atomically (tmp → rename). |
-| `match` | L212 |  | Return ``True`` if *finding*'s fingerprint appears in *baseline*. |
-| `stale_entries` | L218 |  | Return entries in *baseline* that have no matching current finding. |
+| `normalize_evidence` | L51 |  | Collapse whitespace and lowercase; preserve all characters including digits. |
+| `fingerprint` | L68 |  | Return a 64-character hex SHA-256 fingerprint for *finding*. |
+| `_entry_to_dict` | L136 |  | — |
+| `_entry_from_dict` | L156 |  | — |
+| `_baseline_to_dict` | L176 |  | — |
+| `_baseline_from_dict` | L186 |  | — |
+| `load` | L201 |  | Read a baseline JSON file and return a :class:`Baseline`. |
+| `save` | L219 |  | Write *baseline* to *path* atomically (tmp → rename). |
+| `match` | L236 |  | Return ``True`` if *finding*'s fingerprint appears in *baseline*. |
+| `stale_entries` | L242 |  | Return entries in *baseline* that have no matching current finding. |
 
 **Internal imports:** `audit_packs_core.models`
 
@@ -503,13 +507,13 @@ Supports:
 #### Functions
 | Function | Line | Async | Description |
 |---|---|---|---|
-| `_now_iso` | L20 |  | — |
-| `_uuid` | L24 |  | — |
-| `to_assessment_results` | L28 |  | Convert a list of ControlStatus objects to an OSCAL assessment-results dict. |
-| `_metadata` | L61 |  | — |
-| `_build_result` | L75 |  | — |
+| `_now_iso` | L21 |  | — |
+| `_uuid` | L25 |  | — |
+| `to_assessment_results` | L29 |  | Convert a list of ControlStatus objects to an OSCAL assessment-results dict. |
+| `_metadata` | L74 |  | — |
+| `_build_result` | L88 |  | — |
 
-**Internal imports:** `audit_packs_core.models`
+**Internal imports:** `audit_packs_core.baseline`, `audit_packs_core.models`
 
 ---
 

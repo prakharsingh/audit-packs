@@ -54,10 +54,11 @@ def _entry_from_finding(f: Finding) -> BaselineEntry:
         "primary" if (f.evidence and normalize_evidence(f.evidence)) else "fallback"
     )
     return BaselineEntry(
-        fingerprint=fp,
-        engine=f.engine,
+        fp=fp,
         check_id=f.check_id,
+        framework="",
         file=f.file,
+        engine=f.engine,
         line=f.line,
         severity=f.severity,
         message=f.message,
@@ -198,7 +199,7 @@ def test_stale_entries_returns_resolved_entry():
     baseline = _baseline_with(f_old)
     stale = stale_entries([f_new], baseline)
     assert len(stale) == 1
-    assert stale[0].fingerprint == fingerprint(f_old)
+    assert stale[0].fp == fingerprint(f_old)
 
 
 def test_stale_entries_empty_when_all_match():
@@ -257,7 +258,7 @@ def test_save_and_load_roundtrip(tmp_path):
     assert loaded.frameworks == original.frameworks
     assert loaded.tool_version == original.tool_version
     assert len(loaded.entries) == 1
-    assert loaded.entries[0].fingerprint == original.entries[0].fingerprint
+    assert loaded.entries[0].fp == original.entries[0].fp
 
 
 def test_save_writes_valid_json(tmp_path):

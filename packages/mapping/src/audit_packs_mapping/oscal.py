@@ -14,6 +14,7 @@ import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
 
+from audit_packs_core.baseline import fingerprint as _fingerprint
 from audit_packs_core.models import AssessmentStatus, ControlStatus
 
 
@@ -25,12 +26,24 @@ def _uuid() -> str:
     return str(uuid.uuid4())
 
 
-def to_assessment_results(control_statuses: list[ControlStatus]) -> dict:
+def to_assessment_results(
+    control_statuses: list[ControlStatus],
+    baseline_reason_by_fp: dict[str, str] | None = None,
+) -> dict:
     """Convert a list of ControlStatus objects to an OSCAL assessment-results dict.
 
     Returns a JSON-serialisable dict with the OSCAL top-level structure:
       {"assessment-results": {"uuid": ..., "metadata": ..., "results": [...]}}
+
+    ``baseline_reason_by_fp`` maps a finding's baseline fingerprint (see
+    ``audit_packs_core.baseline.fingerprint``) to its ``BaselineEntry.source``
+    (``"baseline"`` | ``"dismissed"``). Suppressed findings are never dropped
+    from OSCAL output — compliance posture must reflect reality — but they
+    carry a ``suppression-reason`` observation property so downstream
+    consumers can distinguish accepted debt from an active regression.
     """
+    baseline_reason_by_fp = baseline_reason_by_fp or {}
+
     if not control_statuses:
         return {
             "assessment-results": {
@@ -47,7 +60,7 @@ def to_assessment_results(control_statuses: list[ControlStatus]) -> dict:
 
     results = []
     for framework, statuses in by_framework.items():
-        results.append(_build_result(framework, statuses))
+        results.append(_build_result(framework, statuses, baseline_reason_by_fp))
 
     return {
         "assessment-results": {
@@ -72,7 +85,12 @@ def _metadata() -> dict:
     }
 
 
-def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
+def _build_result(
+    framework: str,
+    statuses: list[ControlStatus],
+    baseline_reason_by_fp: dict[str, str] | None = None,
+) -> dict:
+    baseline_reason_by_fp = baseline_reason_by_fp or {}
     findings = []
     observations = []
     control_selections: list[dict] = []
@@ -87,6 +105,18 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
             for cf in cs.findings:
                 # Build the observation at result level (OSCAL §§ 4.5.3)
                 obs_uuid = _uuid()
+                props = [
+                    {"name": "severity", "value": cf.finding.severity},
+                    {
+                        "name": "evidence",
+                        "value": cf.finding.evidence,
+                    },
+                ]
+                reason = baseline_reason_by_fp.get(_fingerprint(cf.finding))
+                if reason:
+                    # Baselined/dismissed findings stay in OSCAL output — posture
+                    # must reflect reality — but carry why they were suppressed.
+                    props.append({"name": "suppression-reason", "value": reason})
                 observations.append(
                     {
                         "uuid": obs_uuid,
@@ -94,13 +124,7 @@ def _build_result(framework: str, statuses: list[ControlStatus]) -> dict:
                             f"Engine: {cf.finding.engine} ({cf.finding.check_id}) "
                             f"— {cf.finding.file}:{cf.finding.line}"
                         ),
-                        "props": [
-                            {"name": "severity", "value": cf.finding.severity},
-                            {
-                                "name": "evidence",
-                                "value": cf.finding.evidence,
-                            },
-                        ],
+                        "props": props,
                     }
                 )
                 findings.append(

@@ -76,10 +76,11 @@ def _baseline_from_findings(*findings: Finding) -> Baseline:
         method = "primary" if f.evidence and f.evidence.strip() else "fallback"
         entries.append(
             BaselineEntry(
-                fingerprint=fp,
-                engine=f.engine,
+                fp=fp,
                 check_id=f.check_id,
+                framework="nist-800-53",
                 file=f.file,
+                engine=f.engine,
                 line=f.line,
                 severity=f.severity,
                 message=f.message,
@@ -168,7 +169,7 @@ def test_diff_path_baselined_finding_excused():
     f = _finding(severity="high")
     cf = _cf(f)
     baseline = _baseline_from_findings(f)
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
 
     # Replicate the baseline-marking step performed by cli.main() on the diff path
     sf = _scored(cf, surfaced=True)
@@ -202,7 +203,7 @@ def test_diff_path_unmatched_finding_still_gates():
     cf = _cf(f)
     # Empty baseline — finding is not baselined
     baseline = Baseline(schema_version="1", entries=[])
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
 
     sf = _scored(cf, surfaced=True)
     fp = fingerprint(f)
@@ -232,7 +233,7 @@ def test_safety_valve_critical_finding_still_gates():
     f = _finding(severity="critical")
     cf = _cf(f)
     baseline = _baseline_from_findings(f)
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
 
     sf = _scored(cf, surfaced=True)
     fp = fingerprint(f)
@@ -260,7 +261,7 @@ def test_safety_valve_high_excused_when_gate_is_critical():
     f = _finding(severity="high")
     cf = _cf(f)
     baseline = _baseline_from_findings(f)
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
 
     sf = _scored(cf, surfaced=True)
     fp = fingerprint(f)
@@ -309,7 +310,7 @@ def test_full_path_baselined_finding_excused():
     baseline = _baseline_from_findings(f)
 
     all_cfs = [cf]
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
     baseline_gate_severity = ""
 
     # Exercise the REAL cli filter — if cli.py's condition changes this test fails
@@ -327,7 +328,7 @@ def test_full_path_unmatched_still_gates():
     baseline = _baseline_from_findings(f_baseline)
 
     all_cfs = [cf_new]
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
     baseline_gate_severity = ""
 
     # Exercise the REAL cli filter — if cli.py's condition changes this test fails
@@ -344,7 +345,7 @@ def test_full_path_safety_valve_critical_in_baseline_still_gates():
     baseline = _baseline_from_findings(f)
 
     all_cfs = [cf]
-    baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+    baseline_fps = frozenset(e.fp for e in baseline.entries)
     baseline_gate_severity = "critical"
 
     # Exercise the REAL cli filter — if cli.py's condition changes this test fails

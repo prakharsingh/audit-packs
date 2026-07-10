@@ -45,10 +45,11 @@ def _make_baseline_entry(
     fp: str = "a" * 64,
 ) -> BaselineEntry:
     return BaselineEntry(
-        fingerprint=fp,
-        engine=engine,
+        fp=fp,
         check_id=check_id,
+        framework="nist-800-53",
         file=file,
+        engine=engine,
         line=11,
         severity="high",
         message="S3 bucket encryption disabled",

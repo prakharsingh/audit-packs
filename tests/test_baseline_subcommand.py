@@ -236,7 +236,7 @@ def test_baseline_subcommand_deduplicates_findings():
 
         assert rc == 0
         data = json.loads(pathlib.Path(output).read_text())
-        fps = [e["fingerprint"] for e in data["entries"]]
+        fps = [e["fp"] for e in data["entries"]]
         assert len(fps) == len(set(fps)), "Duplicate fingerprints found in output"
 
 
@@ -271,6 +271,6 @@ def test_baseline_subcommand_roundtrip():
         assert len(loaded.entries) >= 1
         # Each entry must have the required fields
         for entry in loaded.entries:
-            assert entry.fingerprint and len(entry.fingerprint) == 64
+            assert entry.fp and len(entry.fp) == 64
             assert entry.engine
             assert entry.check_id

@@ -100,6 +100,44 @@ def _filter_full_gate(
     ]
 
 
+def _baseline_growth(workspace: str, base_ref: str, baseline_relpath: str) -> int:
+    """How many baseline entries the current checkout adds vs *base_ref*.
+
+    Compares fingerprint sets, not diff hunks, so reordering/reformatting of
+    the baseline file doesn't false-positive. A malicious PR could smuggle a
+    suppression past review by adding baseline entries; this lets the run
+    summary call that out (spec §4). Any git/parse failure returns 0 — this
+    warning is best-effort and must never break a scan.
+    """
+    import json as _json
+    import subprocess
+
+    def _fps_from_text(text: str) -> set:
+        data = _json.loads(text)
+        # Accept both the on-disk Baseline shape ({"entries": [...]}) and a
+        # bare list of entry dicts, so this stays robust to schema drift.
+        entries = data.get("entries", []) if isinstance(data, dict) else data
+        return {e["fp"] for e in entries if "fp" in e}
+
+    try:
+        head_path = os.path.join(workspace, baseline_relpath)
+        head_fps: set = set()
+        if os.path.exists(head_path):
+            with open(head_path, encoding="utf-8") as fh:
+                head_fps = _fps_from_text(fh.read())
+        proc = subprocess.run(
+            ["git", "show", f"{base_ref}:{baseline_relpath}"],
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        base_fps = _fps_from_text(proc.stdout) if proc.returncode == 0 else set()
+        return len(head_fps - base_fps)
+    except Exception:
+        return 0
+
+
 def _resolve_ast_rules_dir(
     ast_rules_dir: str | None, repo_dir: str, policy: TrustPolicy | None = None
 ) -> str | None:
@@ -412,11 +450,20 @@ def analyze(
     scanners_dir=None,
     precomputed_sarif=None,
     trust_policy=None,
+    baseline_fps: frozenset = frozenset(),
 ):
-    """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines."""
+    """Run engines, enrich, adjudicate, score, and return ScoredFindings for diff-changed lines.
+
+    ``baseline_fps`` — fingerprints already accepted as pre-existing debt. Findings
+    matching one of these are NOT sent through ``adj_finding`` (the LLM ensemble) —
+    matching happens before adjudication so baselined findings cost zero LLM tokens.
+    They are still scored/gated normally and marked ``baselined=True`` so they remain
+    visible in the report under "Baselined / pre-existing".
+    """
     ast_rules_dir = _resolve_ast_rules_dir(ast_rules_dir, repo_dir, policy=trust_policy)
     from audit_packs_evidence.evidence import enrich, evidence_confidence
     from audit_packs_core.dataflow import extract_data_flows, flow_confidence
+    from audit_packs_core.models import AdjudicationResult
     from audit_packs_ai.confidence import (
         ScoreComponents,
         apply_confidence_gate,
@@ -543,11 +590,27 @@ def analyze(
     # Map to control findings
     control_findings = map_findings(in_diff, packs_dir, frameworks)
 
-    # Adjudicate each control finding
+    # Adjudicate each control finding — findings matching a baseline fingerprint
+    # skip the LLM ensemble entirely (baseline_flags tracks which pairs to mark
+    # baselined= True after apply_confidence_gate builds the ScoredFinding objects).
     pairs = []
+    baseline_flags = []
     for cf in control_findings:
         finding = cf.finding
-        result = adj_finding(cf, pr_context, adj_mode, model_config)
+        fp = _fp(finding)
+        is_baselined = fp in baseline_fps
+        if is_baselined:
+            result = AdjudicationResult(
+                control_finding=cf,
+                detector_score=1.0,
+                verifier_argument="",
+                challenger_argument="",
+                consensus_score=1.0,
+                model_consensus=1.0,
+                rationale="baseline suppressed — adjudication skipped",
+            )
+        else:
+            result = adj_finding(cf, pr_context, adj_mode, model_config)
 
         rel_path = finding.file
         flows = data_flows.get(rel_path, [])
@@ -568,12 +631,23 @@ def analyze(
             flow_confidence=f_conf,
         )
         pairs.append((result, components))
+        baseline_flags.append((is_baselined, fp))
 
-    return redact_scored_findings(
-        apply_confidence_gate(
-            pairs, threshold=threshold, mode=adj_mode, weights=weights
-        )
+    scored = apply_confidence_gate(
+        pairs, threshold=threshold, mode=adj_mode, weights=weights
     )
+    scored = [
+        replace(
+            sf,
+            baselined=True,
+            surfaced=True,
+            baseline_reason=f"matched baseline fingerprint {fp[:12]}",
+        )
+        if is_baselined
+        else sf
+        for sf, (is_baselined, fp) in zip(scored, baseline_flags)
+    ]
+    return redact_scored_findings(scored)
 
 
 def _read_all_files(repo_dir: str) -> dict[str, str]:
@@ -1685,17 +1759,22 @@ def handle_pack_subcommand(args_list: list[str]) -> int:
     return 0
 
 
-def _finding_to_entry(f):
+def _finding_to_entry(f, framework: str = ""):
     """Convert a Finding to a BaselineEntry for baseline serialisation."""
+    from datetime import datetime, timezone
     from audit_packs_core.baseline import BaselineEntry
 
     fp = _fp(f)
     method = "primary" if f.evidence and f.evidence.strip() else "fallback"
     return BaselineEntry(
-        fingerprint=fp,
-        engine=f.engine,
+        fp=fp,
         check_id=f.check_id,
+        framework=framework,
         file=f.file,
+        source="baseline",
+        added=datetime.now(timezone.utc).date().isoformat(),
+        reason="",
+        engine=f.engine,
         line=f.line,
         severity=f.severity,
         message=f.message,
@@ -1704,6 +1783,23 @@ def _finding_to_entry(f):
 
 
 def _handle_baseline_subcommand(argv: list[str]) -> int:
+    """Dispatch ``audit-packs baseline <verb> ...``.
+
+    Verb defaults to ``create`` when omitted, preserving the pre-existing
+    invocation shape (``audit-packs baseline --frameworks ... --baseline-file ...``).
+    ``prune`` is the only other recognised verb.
+    """
+    verb = "create"
+    rest = argv
+    if argv and argv[0] in ("create", "prune"):
+        verb = argv[0]
+        rest = argv[1:]
+    if verb == "prune":
+        return _baseline_prune(rest)
+    return _baseline_create(rest)
+
+
+def _baseline_create(argv: list[str]) -> int:
     """Snapshot current workspace findings into a baseline file.
 
     Runs a full workspace scan (no diff-filter, no LLM adjudication) and writes
@@ -1712,7 +1808,7 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
 
     Example::
 
-        audit-packs baseline --frameworks nist-800-53,soc2 --baseline-file .audit-baseline.json
+        audit-packs baseline create --frameworks nist-800-53,soc2 --baseline-file .audit-baseline.json
     """
     import argparse
     import pathlib
@@ -1855,9 +1951,9 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
     entries = []
     for cs in control_statuses:
         for cf in cs.findings:
-            entry = _finding_to_entry(cf.finding)
-            if entry.fingerprint not in seen:
-                seen.add(entry.fingerprint)
+            entry = _finding_to_entry(cf.finding, framework=cf.framework)
+            if entry.fp not in seen:
+                seen.add(entry.fp)
                 entries.append(entry)
 
     from importlib.metadata import version as pkg_version
@@ -1877,6 +1973,214 @@ def _handle_baseline_subcommand(argv: list[str]) -> int:
     save_baseline(baseline, output_path)
     print(
         f"[audit-packs baseline] wrote {len(entries)} entries to {output_path}",
+        flush=True,
+    )
+    return 0
+
+
+def _baseline_prune(argv: list[str]) -> int:
+    """Drop resolved (fixed) entries from an existing baseline file.
+
+    Runs a full workspace scan (mirrors ``_baseline_create``), computes which
+    baseline entries no longer match any current finding (via
+    :func:`audit_packs_core.baseline.stale_entries`), and rewrites the baseline
+    file without them. ``--dry-run`` lists what would be removed without writing.
+
+    Example::
+
+        audit-packs baseline prune --baseline-file .audit-baseline.json --dry-run
+    """
+    import argparse
+    import pathlib
+    from datetime import datetime, timezone
+    from audit_packs_core.baseline import (
+        load as load_baseline,
+        save as save_baseline,
+    )
+    from audit_packs_ai.adjudicate import AdjudicationMode as _AdjMode
+
+    parser = argparse.ArgumentParser(
+        prog="audit-packs baseline prune",
+        description="Drop resolved (fixed) entries from a baseline file.",
+    )
+    parser.add_argument(
+        "--frameworks",
+        default=os.environ.get("FRAMEWORKS", "nist-800-53"),
+        help="Comma-separated framework IDs to evaluate (default: nist-800-53)",
+    )
+    parser.add_argument(
+        "--baseline-file",
+        default=os.environ.get("BASELINE_FILE", ".audit-baseline.json"),
+        help="Path to the baseline JSON file to prune (default: .audit-baseline.json)",
+    )
+    parser.add_argument(
+        "--packs-dir",
+        default=os.environ.get("PACKS_DIR", "packs"),
+        help="Path to packs directory",
+    )
+    parser.add_argument(
+        "--workspace",
+        default=os.environ.get("GITHUB_WORKSPACE", "."),
+        help="Workspace root to scan",
+    )
+    parser.add_argument(
+        "--rules-path",
+        default=os.environ.get("RULES_PATH", ""),
+        help="Directory containing semgrep rules",
+    )
+    parser.add_argument(
+        "--codeql-sarif",
+        default=os.environ.get("CODEQL_SARIF_DIR", ""),
+        help="Path to directory containing CodeQL SARIF outputs",
+    )
+    parser.add_argument(
+        "--trivy-enabled",
+        action="store_true",
+        default=os.environ.get("TRIVY_ENABLED", "true").lower() == "true",
+        help="Include Trivy findings when re-scanning (default: true)",
+    )
+    parser.add_argument(
+        "--no-trivy-enabled",
+        dest="trivy_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--tfsec-enabled",
+        action="store_true",
+        default=os.environ.get("TFSEC_ENABLED", "true").lower() == "true",
+        help="Include tfsec findings when re-scanning (default: true)",
+    )
+    parser.add_argument(
+        "--no-tfsec-enabled",
+        dest="tfsec_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--gitleaks-enabled",
+        action="store_true",
+        default=os.environ.get("GITLEAKS_ENABLED", "true").lower() == "true",
+        help="Include gitleaks findings when re-scanning (default: true)",
+    )
+    parser.add_argument(
+        "--no-gitleaks-enabled",
+        dest="gitleaks_enabled",
+        action="store_false",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="List entries that would be removed without writing the file",
+    )
+
+    args = parser.parse_args(argv)
+    workspace = str(pathlib.Path(args.workspace).resolve())
+    baseline_path = pathlib.Path(args.baseline_file)
+
+    if not baseline_path.exists():
+        print(
+            f"[audit-packs baseline prune] Error: baseline file '{baseline_path}' not found",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        baseline = load_baseline(baseline_path)
+    except Exception as exc:
+        print(
+            f"[audit-packs baseline prune] Error: baseline file '{baseline_path}' "
+            f"is malformed: {exc}",
+            file=sys.stderr,
+        )
+        return 2
+
+    # Resolve packs_dir (mirrors main() / _baseline_create resolution logic)
+    packs_dir = args.packs_dir
+    if not packs_dir or not os.path.exists(packs_dir):
+        candidate = os.path.join(workspace, "packs")
+        if os.path.exists(candidate):
+            packs_dir = candidate
+        else:
+            docker_path = "/app/packs"
+            packs_dir = docker_path if os.path.exists(docker_path) else workspace
+
+    # Resolve rules_path (mirrors main() / _baseline_create resolution logic)
+    rules_path = args.rules_path
+    if not rules_path or not os.path.exists(rules_path):
+        candidate = os.path.join(workspace, "rules")
+        if os.path.exists(candidate):
+            rules_path = candidate
+        else:
+            pkg_rules = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "rules"
+            )
+            if os.path.exists(pkg_rules):
+                rules_path = pkg_rules
+            else:
+                docker_rules = "/app/rules"
+                rules_path = docker_rules if os.path.exists(docker_rules) else ""
+
+    try:
+        frameworks = normalize_frameworks(args.frameworks)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    print(
+        f"[audit-packs baseline prune] scanning {workspace} for {','.join(frameworks)}…",
+        flush=True,
+    )
+
+    try:
+        control_statuses = assess(
+            workspace,
+            packs_dir,
+            rules_path,
+            frameworks,
+            adj_mode=_AdjMode.OFF,
+            codeql_sarif_dir=args.codeql_sarif,
+            trivy_enabled=args.trivy_enabled,
+            tfsec_enabled=args.tfsec_enabled,
+            gitleaks_enabled=args.gitleaks_enabled,
+        )
+    except Exception as exc:
+        print(f"[audit-packs baseline prune] ERROR during scan: {exc}", file=sys.stderr)
+        return 1
+
+    all_findings = [cf.finding for cs in control_statuses for cf in cs.findings]
+    stale = _stale_entries(all_findings, baseline)
+    stale_fps = {e.fp for e in stale}
+
+    if not stale:
+        print("[audit-packs baseline prune] no resolved entries — nothing to prune")
+        return 0
+
+    print(
+        f"[audit-packs baseline prune] {len(stale)} resolved "
+        f"{'entry' if len(stale) == 1 else 'entries'}:",
+        flush=True,
+    )
+    for e in stale:
+        print(f"  - {e.check_id} {e.file} (fp {e.fp[:12]})", flush=True)
+
+    if args.dry_run:
+        print(
+            f"[audit-packs baseline prune] dry-run: would remove {len(stale)} "
+            f"entr{'y' if len(stale) == 1 else 'ies'}; file unchanged",
+            flush=True,
+        )
+        return 0
+
+    kept_entries = [e for e in baseline.entries if e.fp not in stale_fps]
+    pruned_baseline = replace(
+        baseline,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        entries=kept_entries,
+    )
+    save_baseline(pruned_baseline, baseline_path)
+    print(
+        f"[audit-packs baseline prune] wrote {len(kept_entries)} entries "
+        f"(removed {len(stale)}) to {baseline_path}",
         flush=True,
     )
     return 0
@@ -2224,11 +2528,26 @@ def main() -> int:
 
             try:
                 baseline = load_baseline(baseline_path)
-            except Exception as exc:
+            except FileNotFoundError:
+                # TOCTOU: file existed at the check above but is gone by the time
+                # we read it. Treat like "no baseline file" — legitimately means
+                # "no suppression", not "suppression is broken".
                 print(
-                    f"[audit-packs] WARNING: could not load baseline '{baseline_path}': {exc}",
+                    f"[audit-packs] WARNING: baseline-file '{baseline_path}' "
+                    "disappeared before it could be read; suppression disabled",
                     flush=True,
                 )
+            except Exception as exc:
+                # A baseline file that exists but fails to parse (bad JSON,
+                # unsupported schema_version, etc.) must fail the run rather than
+                # silently disabling suppression — otherwise a corrupt baseline
+                # file lets every previously-suppressed finding through unnoticed.
+                print(
+                    f"[audit-packs] Error: baseline file '{baseline_path}' is "
+                    f"malformed: {exc}",
+                    file=sys.stderr,
+                )
+                return 2
         else:
             print(
                 f"[audit-packs] WARNING: baseline-file '{baseline_path}' not found; suppression disabled",
@@ -2319,6 +2638,11 @@ def main() -> int:
             return 2
         changed = parse_unified_diff(diff_text)
         spinner.update(f"Filtering {len(changed)} changed file(s) …")
+        baseline_fps = (
+            frozenset(e.fp for e in baseline.entries)
+            if baseline is not None
+            else frozenset()
+        )
         scored = analyze(
             workspace,
             changed,
@@ -2340,30 +2664,18 @@ def main() -> int:
             scanners_dir=scanners_dir,
             precomputed_sarif=precomputed_sarif,
             trust_policy=trust_policy,
+            baseline_fps=baseline_fps,
         )
         # --- baseline suppression (diff path) ---
-        if baseline is not None:
-            baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
-            new_scored = []
-            for sf in scored:
-                # Use the pre-redaction fingerprint stored by redact_scored_findings.
-                # Falling back to _fp() is safe for non-redact engines where
-                # evidence is unchanged, but for gitleaks the redacted placeholder
-                # hashes differently and would never match the raw baseline entry.
-                fp = sf.baseline_fingerprint or _fp(sf.result.control_finding.finding)
-                if fp in baseline_fps:
-                    sf = replace(
-                        sf,
-                        baselined=True,
-                        baseline_reason=f"matched baseline fingerprint {fp[:12]}",
-                    )
-                new_scored.append(sf)
-            scored = new_scored
-            # Stale entries are only meaningful when the full finding set is
-            # available (scan_mode "full" or "both").  In diff-only mode the
-            # scored set covers just the changed files; reporting those as
-            # "resolved" would falsely declare untouched-file debt as fixed.
-            # Stale computation for full/both is handled after assess() below.
+        # Matching now happens inside analyze(), BEFORE adjudication, so baselined
+        # findings never reach the LLM ensemble. This block only does bookkeeping
+        # on the (already-marked) scored set returned above.
+        #
+        # Stale entries are only meaningful when the full finding set is available
+        # (scan_mode "full" or "both"). In diff-only mode the scored set covers
+        # just the changed files; reporting those as "resolved" would falsely
+        # declare untouched-file debt as fixed. Stale computation for full/both is
+        # handled after assess() below.
         new_count = sum(1 for sf in scored if sf.surfaced and not sf.baselined)
         baselined_count = sum(1 for sf in scored if sf.surfaced and sf.baselined)
         surfaced_count = new_count + baselined_count
@@ -2382,6 +2694,25 @@ def main() -> int:
             stale=[],  # stale entries not computed in diff mode (subset scan)
             baseline_gate_severity=args.baseline_gate_severity,
         )
+
+        # --- PR-grows-the-baseline warning (spec §4: suppression-abuse edge) ---
+        # A malicious (or careless) PR could smuggle a finding past review by
+        # adding it to the baseline file rather than fixing it. This is
+        # deliberately distinct from the "N baselined (pre-existing)" count
+        # above — that counts already-suppressed matches; this counts *new*
+        # baseline entries this PR itself introduces vs the base branch.
+        if args.baseline_file and args.base_ref:
+            baseline_relpath = os.path.relpath(str(baseline_path), workspace)
+            growth = _baseline_growth(workspace, args.base_ref, baseline_relpath)
+            if growth:
+                growth_warning = (
+                    f"⚠ this PR baselines {growth} new finding"
+                    f"{'s' if growth != 1 else ''} — review "
+                    f"`{baseline_relpath}` in the diff."
+                )
+                summary = f"{summary}\n\n{growth_warning}"
+                write_job_summary(growth_warning)
+                print(f"[audit-packs] {growth_warning}", flush=True)
 
         if not repo:
             print_local_report(scored, threshold, weights)
@@ -2445,7 +2776,14 @@ def main() -> int:
 
         if emit_oscal:
             oscal_path = os.path.join(workspace, "oscal.json")
-            oscal_data = to_assessment_results(control_statuses)
+            baseline_reason_by_fp = (
+                {e.fp: e.source for e in baseline.entries}
+                if baseline is not None
+                else {}
+            )
+            oscal_data = to_assessment_results(
+                control_statuses, baseline_reason_by_fp=baseline_reason_by_fp
+            )
             with open(oscal_path, "w") as fh:
                 _json.dump(oscal_data, fh, indent=2)
             print(f"::notice::OSCAL assessment-results written to {oscal_path}")
@@ -2492,7 +2830,7 @@ def main() -> int:
             all_cfs = [cf for cs in control_statuses for cf in cs.findings]
             # --- baseline suppression (full path) ---
             if baseline is not None:
-                baseline_fps = frozenset(e.fingerprint for e in baseline.entries)
+                baseline_fps = frozenset(e.fp for e in baseline.entries)
                 gated_cfs = _filter_full_gate(
                     all_cfs, baseline_fps, args.baseline_gate_severity
                 )
